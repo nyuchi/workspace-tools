@@ -33,7 +33,7 @@ project = "6o3cry1g"
 dataset = "production"
 author = "c161c063-946f-4595-b9be-ac679eb2df4b"
 studio = "https://nyuchi.sanity.studio"
-public_prefix = "https://nyuchi.com/blog/"
+public_prefix = "https://www.nyuchi.com/blog/"
 
 # Mukoko: add a `mukoko` theme (tanzanite) and the official logo to
 # nyuchi-imaging before its first release; until then `check` refuses it.
