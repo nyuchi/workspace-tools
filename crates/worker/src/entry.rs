@@ -118,6 +118,10 @@ fn exempt_from_site_auth(path: &str) -> bool {
         || path.starts_with("/images/")
         || path == "/.well-known"
         || path.starts_with("/.well-known/")
+        // The public landing page for the MCP server: static, no session data.
+        // The assets layer may redirect /about to /about/, so both are exempt.
+        || path == "/about"
+        || path == "/about/"
 }
 
 /// The MCP host pin: /mcp and /images live only on the host MCP_RESOURCE
