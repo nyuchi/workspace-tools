@@ -20,7 +20,9 @@ describe('TOP_BRANDS registry shape', () => {
       expect(brand.key).toBe(key)
       expect(brand.name).toBeTruthy()
       expect(brand.domain).toBeTruthy()
-      expect(brand.url).toBe(`https://${brand.domain}`)
+      // Nyuchi's primary site is the www form.
+      const host = key === 'nyuchi' ? `www.${brand.domain}` : brand.domain
+      expect(brand.url).toBe(`https://${host}`)
       expect(brand.tagline).toBeTruthy()
       expect(brand.icon).toBeTypeOf('object')
       expect(brand.socials).toBeTypeOf('object')
