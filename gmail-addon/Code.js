@@ -40,7 +40,7 @@ const BRANDS = {
     name: 'Nyuchi Africa',
     tagline: 'I am because we are',
     website: 'nyuchi.com',
-    websiteUrl: 'https://nyuchi.com',
+    websiteUrl: 'https://www.nyuchi.com',
     logo: 'https://assets.nyuchi.com/logos/nyuchi/Nyuchi_Africa_Logo_dark.svg',
     hideAttribution: true,
     socials: {

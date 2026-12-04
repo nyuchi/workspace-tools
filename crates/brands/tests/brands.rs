@@ -83,7 +83,7 @@ fn lookups() {
     assert_eq!(for_email("someone@nyuchi.com").unwrap().key, "nyuchi");
     assert!(for_email("someone@example.com").is_none());
     assert!(for_email("not-an-email").is_none());
-    assert_eq!(get("nyuchi").unwrap().website(), "nyuchi.com");
+    assert_eq!(get("nyuchi").unwrap().website(), "www.nyuchi.com");
     // Mukoko Events, once branded nhimbe (mukoko-dev/nhimbe#155).
     assert_eq!(get("nhimbe").unwrap().key, "mukokoEvents");
     assert_eq!(get("events").unwrap().key, "mukokoEvents");
