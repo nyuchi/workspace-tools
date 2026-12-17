@@ -86,6 +86,11 @@ bucket_name = "nyuchi-tools-images"
 # No organization is pinned: the gate is the `tools:marketing` permission
 # (WORKOS_REQUIRED_PERMISSION below), which a role on any organization
 # membership in the WorkOS environment can grant.
+# NYUCHI_ORG_ID is not read by the source any more. It stays declared only
+# because the committed crates/worker/build fallback (served when Workers
+# Builds cannot compile Rust) still answers 503 without it. Remove it once
+# that artifact is rebuilt from the current source.
+NYUCHI_ORG_ID = "org_01M856GN2C8MJACQNQZ94T3K3G"
 # Cloudflare Images account for the MCP upload tools (nyuchi_generate_studio_card's
 # returnFormat 'url' / nyuchi_upload_asset). Same account as account_id above. The
 # matching CF_IMAGES_TOKEN secret (an API token with Cloudflare Images edit
