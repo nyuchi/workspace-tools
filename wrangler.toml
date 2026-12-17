@@ -19,7 +19,10 @@ preview_urls = true
 # The Rust Worker: worker-build compiles crates/worker to wasm. The site
 # build stays on npm — Deno 2.9's symlink node_modules breaks Astro 7's
 # vite stack (@tybys/wasm-util); revisit when either side fixes it.
-command = 'export PATH="$HOME/.cargo/bin:$PATH" && unset npm_config_allow_scripts && npm --prefix site ci && npm --prefix site run build && { (command -v worker-build >/dev/null || cargo install -q worker-build --locked) && cd crates/worker && worker-build --release || echo "rust build unavailable — serving the committed crates/worker/build"; }'
+# worker-build is pinned to 0.8 to match the crate's `worker = "0.8"`:
+# worker-build 0.9 refuses worker 0.8, and the fallback below then served the
+# stale committed crates/worker/build on every deploy without saying so.
+command = 'export PATH="$HOME/.cargo/bin:$PATH" && unset npm_config_allow_scripts && npm --prefix site ci && npm --prefix site run build && { cargo install -q worker-build --version "^0.8" --locked && cd crates/worker && worker-build --release || echo "rust build unavailable — serving the committed crates/worker/build"; }'
 
 # This Worker serves ALL of tools.nyuchi.com:
 #   - /mcp                     → MCP JSON-RPC endpoint (tools.nyuchi.dev only;
