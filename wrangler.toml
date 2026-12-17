@@ -21,9 +21,8 @@ preview_urls = true
 # it builds the site and ships the committed Worker as is. CI's "worker build"
 # job rebuilds the crate with the pinned toolchain (rust-toolchain.toml,
 # worker-build 0.8.7) and fails the PR when the committed build differs from
-# the source. After changing crates/, rebuild and commit it:
-#   cargo install worker-build --version 0.8.7 --locked
-#   (cd crates/worker && worker-build --release)
+# the source. After changing crates/, run ./scripts/build-worker.sh and commit
+# crates/worker/build.
 # The site build stays on npm — Deno 2.9's symlink node_modules breaks Astro 7's
 # vite stack (@tybys/wasm-util); revisit when either side fixes it.
 command = 'unset npm_config_allow_scripts && npm --prefix site ci && npm --prefix site run build'

@@ -65,8 +65,7 @@ jobs:
         run: cargo install worker-build --version 0.8.7 --locked
 
       - name: Rebuild the Worker
-        run: worker-build --release
-        working-directory: crates/worker
+        run: ./scripts/build-worker.sh
 
       # package.json is left out: worker-build writes it without a trailing
       # newline and it carries no code.
@@ -75,7 +74,6 @@ jobs:
           paths=(crates/worker/build/index.js crates/worker/build/index_bg.wasm crates/worker/build/worker)
           if [ -n "$(git status --porcelain -- "${paths[@]}")" ]; then
             git status --short -- "${paths[@]}"
-            echo "::error::crates/worker/build is stale. Rebuild it with worker-build 0.8.7"
-            echo "(cd crates/worker && worker-build --release) and commit the result."
+            echo "::error::crates/worker/build is stale. Run ./scripts/build-worker.sh and commit the result."
             exit 1
           fi

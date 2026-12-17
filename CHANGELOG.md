@@ -15,7 +15,10 @@ build command no longer tries to compile Rust or falls back. It builds the
 site and deploys the committed Worker, as wrangler.toml now says. A new CI job,
 "worker build", rebuilds the Worker from source with the pinned toolchain
 (`rust-toolchain.toml` 1.97.0, worker-build 0.8.7) and fails the PR when the
-committed build differs, so a stale Worker can't merge. `NYUCHI_ORG_ID` is
+committed build differs, so a stale Worker can't merge. `scripts/build-worker.sh`
+is the one way to rebuild it: it remaps `CARGO_HOME` so the wasm is the same
+on every machine (dependency panic paths embedded `/root/.cargo`, and CI's
+cargo home differs). `NYUCHI_ORG_ID` is
 removed: the committed build no longer reads it. Refs #200.
 
 ### Fixed — restore NYUCHI_ORG_ID for the committed build (2026-12-17)
