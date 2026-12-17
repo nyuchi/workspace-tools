@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — restore NYUCHI_ORG_ID for the committed build (2026-12-17)
+
+Removing `NYUCHI_ORG_ID` made `/mcp` answer 503: production serves the
+committed `crates/worker/build` fallback, which predates the permission-only
+gate and still requires the var. The var is back (the source ignores it)
+until that artifact is rebuilt.
+
 ### Fixed — Nyuchi Tools connects from any organization (2026-12-17)
 
 The site login gate and `/mcp` no longer pin the WorkOS organization in
