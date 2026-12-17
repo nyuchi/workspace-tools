@@ -16,13 +16,16 @@ preview_urls = true
 # Builds CI, whose trigger has no build command of its own) so the assets
 # directory below always exists in a fresh checkout.
 [build]
-# The Rust Worker: worker-build compiles crates/worker to wasm. The site
-# build stays on npm — Deno 2.9's symlink node_modules breaks Astro 7's
+# The Rust Worker is deployed from the committed crates/worker/build (main,
+# above). Workers Builds has no Rust toolchain, so it never compiles the crate:
+# it builds the site and ships the committed Worker as is. CI's "worker build"
+# job rebuilds the crate with the pinned toolchain (rust-toolchain.toml,
+# worker-build 0.8.7) and fails the PR when the committed build differs from
+# the source. After changing crates/, run ./scripts/build-worker.sh and commit
+# crates/worker/build.
+# The site build stays on npm — Deno 2.9's symlink node_modules breaks Astro 7's
 # vite stack (@tybys/wasm-util); revisit when either side fixes it.
-# worker-build is pinned to 0.8 to match the crate's `worker = "0.8"`:
-# worker-build 0.9 refuses worker 0.8, and the fallback below then served the
-# stale committed crates/worker/build on every deploy without saying so.
-command = 'export PATH="$HOME/.cargo/bin:$PATH" && unset npm_config_allow_scripts && npm --prefix site ci && npm --prefix site run build && { cargo install -q worker-build --version "^0.8" --locked && cd crates/worker && worker-build --release || echo "rust build unavailable — serving the committed crates/worker/build"; }'
+command = 'unset npm_config_allow_scripts && npm --prefix site ci && npm --prefix site run build'
 
 # This Worker serves ALL of tools.nyuchi.com:
 #   - /mcp                     → MCP JSON-RPC endpoint (tools.nyuchi.dev only;
@@ -89,11 +92,6 @@ bucket_name = "nyuchi-tools-images"
 # No organization is pinned: the gate is the `tools:marketing` permission
 # (WORKOS_REQUIRED_PERMISSION below), which a role on any organization
 # membership in the WorkOS environment can grant.
-# NYUCHI_ORG_ID is not read by the source any more. It stays declared only
-# because the committed crates/worker/build fallback (served when Workers
-# Builds cannot compile Rust) still answers 503 without it. Remove it once
-# that artifact is rebuilt from the current source.
-NYUCHI_ORG_ID = "org_01M856GN2C8MJACQNQZ94T3K3G"
 # Cloudflare Images account for the MCP upload tools (nyuchi_generate_studio_card's
 # returnFormat 'url' / nyuchi_upload_asset). Same account as account_id above. The
 # matching CF_IMAGES_TOKEN secret (an API token with Cloudflare Images edit

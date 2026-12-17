@@ -48,3 +48,32 @@ jobs:
       # Runs both suites: the engines' tests (in site) + Worker HTTP tests.
       - name: Test
         run: npm test
+
+  # Production deploys the committed crates/worker/build: Workers Builds has
+  # no Rust toolchain (wrangler.toml [build]). This job rebuilds the Worker
+  # from source with the pinned toolchain (rust-toolchain.toml) and fails when
+  # the committed build differs, so a stale Worker can't merge.
+  worker-build:
+    name: worker build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      # rustup on the runner reads rust-toolchain.toml and installs 1.97.0
+      # with the wasm32 target on first use.
+      - name: Install worker-build
+        run: cargo install worker-build --version 0.8.7 --locked
+
+      - name: Rebuild the Worker
+        run: ./scripts/build-worker.sh
+
+      # package.json is left out: worker-build writes it without a trailing
+      # newline and it carries no code.
+      - name: Committed build matches the source
+        run: |
+          paths=(crates/worker/build/index.js crates/worker/build/index_bg.wasm crates/worker/build/worker)
+          if [ -n "$(git status --porcelain -- "${paths[@]}")" ]; then
+            git status --short -- "${paths[@]}"
+            echo "::error::crates/worker/build is stale. Run ./scripts/build-worker.sh and commit the result."
+            exit 1
+          fi
