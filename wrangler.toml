@@ -75,8 +75,7 @@ bucket_name = "nyuchi-tools-images"
 # MCP_RESOURCE (this site's public MCP URL, which must byte-match the "AuthKit
 # OAuth resource" registered in WorkOS: tokens carry it as `aud` only when it
 # matches) is deliberately NOT declared here: like every auth value it is a
-# Worker secret (see the secrets note below). NYUCHI_ORG_ID is a public
-# identifier and is declared below.
+# Worker secret (see the secrets note below).
 # AUTHKIT_DOMAIN — the WorkOS Connect / AuthKit domain — and WORKOS_CLIENT_ID —
 # the Connect app's public client ID — are deliberately NOT declared here. It is
 # REQUIRED and set per environment as a Worker secret (see the secrets note
@@ -84,10 +83,9 @@ bucket_name = "nyuchi-tools-images"
 # bearer JWTs issued by this authorization server; MCP clients discover it via
 # /.well-known/oauth-protected-resource and self-register through its dynamic
 # client registration.
-# The WorkOS organization "Nyuchi" in the Nyuchi project's Production
-# environment (externalId "nyuchi"). An identifier, not a secret: the gate admits
-# only tokens whose org_id claim equals it, and fails closed (503) when unset.
-NYUCHI_ORG_ID = "org_01M856GN2C8MJACQNQZ94T3K3G"
+# No organization is pinned: the gate is the `tools:marketing` permission
+# (WORKOS_REQUIRED_PERMISSION below), which a role on any organization
+# membership in the WorkOS environment can grant.
 # Cloudflare Images account for the MCP upload tools (nyuchi_generate_studio_card's
 # returnFormat 'url' / nyuchi_upload_asset). Same account as account_id above. The
 # matching CF_IMAGES_TOKEN secret (an API token with Cloudflare Images edit
@@ -119,11 +117,11 @@ GOOGLE_WORKSPACE_DOMAIN = "nyuchi.com"
 #     REQUIRED: unset, /login and /callback fail closed.
 #   MCP_RESOURCE — formerly a [var]; set it as a secret instead (a secret wins
 #     over a var of the same name). The code defaults it to the public URL.
-#   WORKOS_REQUIRED_PERMISSION — the permission a user must hold, on top of
-#     the NYUCHI_ORG_ID organization: `tools:marketing`. WorkOS maintains who
-#     holds it (a role granted on an organization membership; it arrives in
-#     the token's `permissions` claim). Unset = the organization alone is the
-#     gate. Checked at login and on every /mcp call; a session cookie lives up
+#   WORKOS_REQUIRED_PERMISSION — the permission a user must hold, from any
+#     organization: `tools:marketing`. WorkOS maintains who holds it (a role
+#     granted on an organization membership; it arrives in the token's
+#     `permissions` claim). Unset = `tools:marketing`; it is the whole gate,
+#     so it is never empty. Checked at login and on every /mcp call; a session cookie lives up
 #     to 7 days, so removing the permission takes full effect on the next login.
 #   WORKOS_CLIENT_ID       — the WorkOS Connect public client ID for the
 #     site login ("Nyuchi Internal Tools"). Public but per environment;
