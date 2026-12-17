@@ -1,0 +1,6 @@
+# Pinned so the committed crates/worker/build rebuilds byte for byte: CI's
+# "worker build" job fails when the committed Worker differs from the source,
+# and a different rustc would produce a different wasm.
+[toolchain]
+channel = "1.97.0"
+targets = ["wasm32-unknown-unknown"]
