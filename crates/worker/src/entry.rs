@@ -37,7 +37,6 @@ fn gate_config(env: &Env) -> Gate {
         auth: AuthConfig {
             authkit_domain: secret("AUTHKIT_DOMAIN"),
             mcp_resource: secret_or_var("MCP_RESOURCE"),
-            org_id: secret_or_var("NYUCHI_ORG_ID"),
             redirect_uri: secret("OAUTH_REDIRECT_URI"),
             required_permission: secret("WORKOS_REQUIRED_PERMISSION"),
             client_id: secret("WORKOS_CLIENT_ID"),
@@ -202,13 +201,6 @@ async fn fetch(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
                     "text/plain",
                 );
             }
-            if !g.auth.gate_configured() {
-                return text_reply(
-                    503,
-                    &format!("Service Unavailable: {}", auth::NYUCHI_ORG_ID_MISSING),
-                    "text/plain",
-                );
-            }
             let return_to = auth::sanitize_return_to(
                 url.query_pairs()
                     .find(|(k, _)| k == "return_to")
@@ -296,7 +288,7 @@ async fn fetch(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
                     }
                 }
             }
-            if !g.auth.identity_allowed(org.as_deref(), &permissions) {
+            if !g.auth.identity_allowed(&permissions) {
                 return deny();
             }
             match auth::mint_session(
@@ -424,13 +416,6 @@ async fn fetch(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
                     &[],
                 );
             }
-            if !g.auth.gate_configured() {
-                return json_reply(
-                    503,
-                    &serde_json::json!({"error": "authorization_not_configured", "detail": format!("Service Unavailable: {}", auth::NYUCHI_ORG_ID_MISSING)}),
-                    &[],
-                );
-            }
             let token = req.headers().get("authorization").ok().flatten();
             let bearer = auth::bearer_of(token.as_deref());
             let verified = crate::remote::verify_jwt(&g.auth, bearer.as_deref(), None).await;
@@ -444,7 +429,7 @@ async fn fetch(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
                     )],
                 );
             };
-            if !g.auth.identity_allowed(verified.org_id.as_deref(), &verified.permissions) {
+            if !g.auth.identity_allowed(&verified.permissions) {
                 return json_reply(
                     403,
                     &serde_json::json!({"error": "forbidden", "detail": "This account does not hold the permission these tools need."}),
@@ -615,14 +600,14 @@ WorkOS Connect on the configured `AUTHKIT_DOMAIN`; clients discover it via
 client registration.
 
 - **`/mcp`** — bearer JWTs issued by the authorization server; issuer and
-  audience must match the configured resource, and the token's `org_id`
-  must be the Nyuchi organization. One URL: the host named by `MCP_RESOURCE`
+  audience must match the configured resource, and the token must carry the
+  `tools:marketing` permission (or `WORKOS_REQUIRED_PERMISSION`), granted by
+  a role on any organization membership. One URL: the host named by `MCP_RESOURCE`
   (https://tools.nyuchi.dev/mcp); every other host answers 410 Gone.
 - **The site** — a session cookie (`nyuchi_session`, HS256) minted by the
   Authorization Code + PKCE login at `/login`; every human-facing page
-  requires it. Fail closed: without `SESSION_SECRET`, `AUTHKIT_DOMAIN`,
-  `WORKOS_CLIENT_ID` or `NYUCHI_ORG_ID` the gates answer 5xx and admit
-  nobody.
+  requires it. Fail closed: without `SESSION_SECRET`, `AUTHKIT_DOMAIN` or
+  `WORKOS_CLIENT_ID` the gates answer 5xx and admit nobody.
 - **`/api/signature`** — the shared `SIGNATURE_API_KEY` bearer or a site
   session.
 

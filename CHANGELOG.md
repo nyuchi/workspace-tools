@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — Nyuchi Tools connects from any organization (2026-12-17)
+
+The site login gate and `/mcp` no longer pin the WorkOS organization in
+`NYUCHI_ORG_ID`. The gate is now the `tools:marketing` permission alone
+(`WORKOS_REQUIRED_PERMISSION`, which falls back to `tools:marketing` when
+unset, so it never opens), granted by a role on any organization membership.
+Claude's connector was signing in through "Nyuchi Marketing", whose token the
+old org check refused with a 403 straight after authorization. The site login
+no longer sends `organization_id`, and `NYUCHI_ORG_ID` is removed from
+`wrangler.toml`.
+
 ### Changed — staging wording removed (2026-11-28)
 
 The release workflow comments, AGENTS.md and CONTRIBUTING.md no longer describe a `staging` branch; the repo is trunk-based. No behaviour changes.
