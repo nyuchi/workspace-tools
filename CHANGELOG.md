@@ -25,6 +25,15 @@ old org check refused with a 403 straight after authorization. The site login
 no longer sends `organization_id`, and `NYUCHI_ORG_ID` is removed from
 `wrangler.toml`.
 
+### Fixed — deploys build the Rust Worker again (2026-12-17)
+
+The build command installed the latest `worker-build` (0.9), which refuses
+the crate's `worker` 0.8, so every deploy fell back to the committed
+`crates/worker/build` artifact from 2026-11-16 and source changes since then
+never reached production. `worker-build` is pinned to `^0.8`, and the
+committed artifact is rebuilt from current source, so the permission-only
+gate is what serves.
+
 ### Changed — staging wording removed (2026-11-28)
 
 The release workflow comments, AGENTS.md and CONTRIBUTING.md no longer describe a `staging` branch; the repo is trunk-based. No behaviour changes.
