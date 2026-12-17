@@ -75,6 +75,7 @@ jobs:
           paths=(crates/worker/build/index.js crates/worker/build/index_bg.wasm crates/worker/build/worker)
           if [ -n "$(git status --porcelain -- "${paths[@]}")" ]; then
             git status --short -- "${paths[@]}"
-            echo "::error::crates/worker/build is out of date with crates/. Rebuild it (cd crates/worker && worker-build --release, with worker-build 0.8.7) and commit the result."
+            echo "::error::crates/worker/build is stale. Rebuild it with worker-build 0.8.7"
+            echo "(cd crates/worker && worker-build --release) and commit the result."
             exit 1
           fi
