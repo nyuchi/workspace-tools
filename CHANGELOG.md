@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — sign-in no longer crashes on /callback (2026-12-18)
+
+Signing in to tools.nyuchi.com ended on Cloudflare error 1101 (Worker threw
+exception) when WorkOS sent the user back to `/callback`. The Worker read the
+clock with `std::time::SystemTime::now()`, which is not implemented on
+`wasm32-unknown-unknown` and panics ("time not implemented on this
+platform"). The panic hit the token-expiry check right after the id_token's
+signature passed, and the same call sat in session minting and session-cookie
+checks. `auth::unix_now` now reads the Workers clock (`Date.now()`) on wasm and
+keeps std on the host. The other panics on the login path are now handled
+errors: the JWKS cache lock is no longer held across the fetch (a second
+concurrent request would have panicked on it), missing WebCrypto or
+randomness answers with an error instead of `expect`, and an R2 object
+without a body answers 404. The committed `crates/worker/build` is rebuilt.
+
 ### Changed — deploy the committed Worker on purpose, checked by CI (2026-12-17)
 
 Workers Builds has no Rust toolchain: every deploy logged `cargo: not found`

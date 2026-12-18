@@ -207,8 +207,16 @@ async fn fetch(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
                     .map(|(_, v)| v.into_owned())
                     .as_deref(),
             );
-            let state = crate::remote::random_b64url(24);
-            let verifier = crate::remote::random_b64url(32);
+            let (Some(state), Some(verifier)) = (
+                crate::remote::random_b64url(24),
+                crate::remote::random_b64url(32),
+            ) else {
+                return text_reply(
+                    500,
+                    "Sign-in is unavailable: no secure randomness.",
+                    "text/plain",
+                );
+            };
             let challenge = auth::pkce_challenge(&verifier);
             let url = match auth::authorize_url(&g.auth, &state, &challenge) {
                 Ok(u) => u,
@@ -467,7 +475,10 @@ async fn fetch(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
             let bucket = env.bucket("IMAGES")?;
             match bucket.get(key).execute().await? {
                 Some(object) => {
-                    let bytes = object.body().expect("R2 object body").bytes().await?;
+                    let Some(body) = object.body() else {
+                        return respond(404, &[], Vec::new());
+                    };
+                    let bytes = body.bytes().await?;
                     let ctype = object
                         .http_metadata()
                         .content_type

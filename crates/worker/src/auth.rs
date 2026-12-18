@@ -223,11 +223,30 @@ pub fn hs256_verify(token: &str, secret: &str) -> Option<Value> {
     Some(claims)
 }
 
+/// Seconds since the Unix epoch.
+///
+/// On the Worker (wasm32-unknown-unknown) `std::time::SystemTime::now()` is
+/// not implemented and panics ("time not implemented on this platform"),
+/// which crashed /callback with Cloudflare error 1101 the moment a login
+/// reached the token-expiry check. The Workers runtime's clock is
+/// `Date.now()`, so the wasm build reads that; host builds (tests) keep std.
 pub fn unix_now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+    #[cfg(target_arch = "wasm32")]
+    {
+        let ms = js_sys::Date::now();
+        if ms.is_finite() && ms > 0.0 {
+            (ms / 1000.0) as u64
+        } else {
+            0
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0)
+    }
 }
 
 /// PKCE: challenge = BASE64URL(SHA-256(ASCII(verifier))).
@@ -671,6 +690,13 @@ mod tests {
             m["authorization_servers"][0],
             "https://accounts.example.com"
         );
+    }
+
+    #[test]
+    fn the_clock_reads_a_real_time() {
+        // Any time after 2026-01-01: a zero or panicking clock would let
+        // expired tokens through or crash the callback.
+        assert!(unix_now() > 1_767_225_600);
     }
 
     #[test]

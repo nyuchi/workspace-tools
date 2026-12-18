@@ -11,25 +11,27 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 use worker::{Method, Request, RequestInit};
 
-fn crypto_global() -> web_sys::Crypto {
+fn crypto_global() -> Option<web_sys::Crypto> {
     Reflect::get(&js_sys::global(), &JsValue::from_str("crypto"))
-        .expect("crypto global")
-        .unchecked_into()
+        .ok()
+        .filter(|v| !v.is_undefined() && !v.is_null())
+        .map(|v| v.unchecked_into())
 }
 
-/// n random bytes, base64url.
-pub fn random_b64url(n: usize) -> String {
+/// n random bytes, base64url. None when the runtime gives no randomness:
+/// the caller answers with an error instead of panicking the Worker.
+pub fn random_b64url(n: usize) -> Option<String> {
     let mut buf = vec![0u8; n];
-    crypto_global()
+    crypto_global()?
         .get_random_values_with_u8_array(&mut buf)
-        .expect("getRandomValues");
-    auth::b64url(&buf)
+        .ok()?;
+    Some(auth::b64url(&buf))
 }
 
 /// A JS object from a JSON string (algorithms and JWKs are easier via JSON
-/// than Reflect sets).
-fn js_object(s: &str) -> Object {
-    JSON::parse(s).expect("valid JSON object").unchecked_into()
+/// than Reflect sets). None for invalid JSON, never a panic.
+fn js_object(s: &str) -> Option<Object> {
+    JSON::parse(s).ok().map(|v| v.unchecked_into())
 }
 
 async fn fetch_json(url: &str) -> Result<Value, String> {
@@ -77,16 +79,24 @@ fn jwks_cache() -> &'static std::sync::Mutex<Option<(String, Value)>> {
     CACHE.get_or_init(|| std::sync::Mutex::new(None))
 }
 
+/// The JWKS for the configured issuer. The cache lock is never held across
+/// the fetch: the isolate serves concurrent requests on one thread, and a
+/// second request locking a held std Mutex there panics instead of waiting.
 async fn jwks(cfg: &AuthConfig) -> Result<Value, String> {
     let url = auth::jwks_url(cfg)?;
-    let mut cache = jwks_cache().lock().expect("jwks lock");
-    if let Some((cached_url, keys)) = cache.as_ref() {
-        if cached_url == &url {
-            return Ok(keys.clone());
-        }
+    let cached = jwks_cache().lock().ok().and_then(|cache| {
+        cache
+            .as_ref()
+            .filter(|(cached_url, _)| cached_url == &url)
+            .map(|(_, keys)| keys.clone())
+    });
+    if let Some(keys) = cached {
+        return Ok(keys);
     }
     let keys = fetch_json(&url).await?;
-    *cache = Some((url, keys.clone()));
+    if let Ok(mut cache) = jwks_cache().lock() {
+        *cache = Some((url, keys.clone()));
+    }
     Ok(keys)
 }
 
@@ -99,12 +109,19 @@ async fn promise_bool(p: Promise) -> bool {
 
 /// RS256-verify `signature` over `signing_input` with the JWK (n, e).
 async fn rs256_verify(n: &str, e: &str, signing_input: &str, signature: &[u8]) -> bool {
-    let jwk = js_object(&format!(
+    let Some(jwk) = js_object(&format!(
         r#"{{"kty":"RSA","n":"{n}","e":"{e}","ext":true,"key_ops":["verify"]}}"#
-    ));
-    let alg = js_object(r#"{"name":"RSASSA-PKCS1-v1_5","hash":{"name":"SHA-256"}}"#);
+    )) else {
+        return false;
+    };
+    let Some(alg) = js_object(r#"{"name":"RSASSA-PKCS1-v1_5","hash":{"name":"SHA-256"}}"#) else {
+        return false;
+    };
+    let Some(crypto) = crypto_global() else {
+        return false;
+    };
     let usages = js_sys::Array::of1(&JsValue::from_str("verify")).into();
-    let key: web_sys::CryptoKey = match crypto_global()
+    let key: web_sys::CryptoKey = match crypto
         .subtle()
         .import_key_with_object("jwk", &jwk, &alg, false, &usages)
     {
@@ -116,7 +133,7 @@ async fn rs256_verify(n: &str, e: &str, signing_input: &str, signature: &[u8]) -
     };
     let data = js_sys::Uint8Array::from(signing_input.as_bytes());
     let sig = js_sys::Uint8Array::from(signature);
-    match crypto_global()
+    match crypto
         .subtle()
         .verify_with_object_and_buffer_source_and_buffer_source(&alg, &key, &sig, &data)
     {
