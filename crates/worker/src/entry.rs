@@ -49,6 +49,7 @@ fn gate_config(env: &Env) -> Gate {
                 .map(str::to_string)
                 .collect(),
             signature_api_key: secret("SIGNATURE_API_KEY"),
+            workos_api_key: secret("WORKOS_API_KEY"),
         },
     }
 }
@@ -201,6 +202,20 @@ async fn fetch(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
                     "text/plain",
                 );
             }
+            // A denied callback lands here with ?error=<reason>. Show why
+            // instead of starting another round trip: AuthKit remembers the
+            // sign-in, so redirecting again loops without end.
+            if let Some((_, code)) = url.query_pairs().find(|(k, _)| k == "error") {
+                return respond(
+                    403,
+                    &[
+                        ("content-type", "text/html; charset=utf-8".into()),
+                        ("cache-control", "no-store".into()),
+                    ],
+                    auth::denied_page(auth::Denial::from_code(&code), g.auth.required_permission())
+                        .into_bytes(),
+                );
+            }
             let return_to = auth::sanitize_return_to(
                 url.query_pairs()
                     .find(|(k, _)| k == "return_to")
@@ -234,76 +249,88 @@ async fn fetch(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
             )
         }
         ("GET", "/callback") => {
-            let deny = || {
+            let deny = |why: auth::Denial| {
+                console_warn!("login denied: {}", why.code());
                 redirect(
-                    "/login?error=1",
+                    &format!("/login?error={}", why.code()),
                     &[
                         auth::clear_cookie(auth::OAUTH_COOKIE),
                         auth::clear_cookie(auth::SESSION_COOKIE),
                     ],
                 )
             };
+            if url.query_pairs().any(|(k, _)| k == "error") {
+                return deny(auth::Denial::Authorize);
+            }
             let cookie_header = req.headers().get("cookie").ok().flatten();
             let Some((state, verifier, return_to)) = auth::decode_oauth_cookie(auth::cookie_value(
                 cookie_header.as_deref(),
                 auth::OAUTH_COOKIE,
             )) else {
-                return deny();
+                return deny(auth::Denial::State);
             };
             let mut pairs = url.query_pairs();
             let code = pairs
                 .find(|(k, _)| k == "code")
                 .map(|(_, v)| v.into_owned());
-            let got_state = pairs
+            let got_state = url
+                .query_pairs()
                 .find(|(k, _)| k == "state")
                 .map(|(_, v)| v.into_owned());
             let (Some(code), Some(got_state)) = (code, got_state) else {
-                return deny();
+                return deny(auth::Denial::State);
             };
-            if got_state != state
-                || g.auth.session_secret.is_empty()
+            if got_state != state {
+                return deny(auth::Denial::State);
+            }
+            if g.auth.session_secret.is_empty()
                 || !g.auth.auth_configured()
                 || g.auth.client_id.trim().is_empty()
+                || g.auth.workos_api_key.trim().is_empty()
             {
-                return deny();
+                return deny(auth::Denial::NotConfigured);
             }
             let (id_token, access_token) =
                 match crate::remote::exchange_code(&g.auth, &code, &verifier).await {
                     Ok(t) => t,
-                    Err(_) => return deny(),
+                    Err(_) => return deny(auth::Denial::Exchange),
                 };
             // The id_token's aud is the client id (OIDC), not the resource.
-            let verified = match crate::remote::verify_jwt(
-                &g.auth,
-                Some(&id_token),
-                Some(g.auth.client_id.trim()),
-            )
-            .await
-            {
-                Some(v) => v,
-                None => return deny(),
+            let Some(verified) =
+                crate::remote::verify_jwt(&g.auth, Some(&id_token), Some(g.auth.client_id.trim()))
+                    .await
+            else {
+                return deny(auth::Denial::Token);
             };
-            // The organization and the permissions are on the access token
-            // (the id_token may not carry them): read both from it.
-            let mut org = verified.org_id.clone();
-            let mut permissions = verified.permissions.clone();
-            let access = crate::remote::verify_jwt(&g.auth, Some(&access_token), None).await;
-            if let Some(a) = access.filter(|a| a.sub == verified.sub) {
-                org = org.or(a.org_id);
-                for p in a.permissions {
-                    if !permissions.contains(&p) {
-                        permissions.push(p);
-                    }
+            // The organization picked at sign-in is on the access token.
+            let Some(access) = crate::remote::verify_jwt(&g.auth, Some(&access_token), None)
+                .await
+                .filter(|a| a.sub == verified.sub)
+            else {
+                return deny(auth::Denial::Token);
+            };
+            let (Some(user_id), Some(org)) = (verified.sub.clone(), access.org_id.clone()) else {
+                return deny(auth::Denial::NoOrganization);
+            };
+            // Connect tokens carry no permissions claim: read the user's roles
+            // in that organization from WorkOS (any permission a token does
+            // carry still counts).
+            let mut permissions = access.permissions.clone();
+            match crate::remote::workos_permissions(&g.auth, &user_id, &org).await {
+                Ok(p) => permissions.extend(p),
+                Err(e) => {
+                    console_warn!("permission lookup failed: {e}");
+                    return deny(auth::Denial::Lookup);
                 }
             }
             if !g.auth.identity_allowed(&permissions) {
-                return deny();
+                return deny(auth::Denial::Permission);
             }
             match auth::mint_session(
                 &g.auth,
                 verified.sub.as_deref(),
                 verified.email.as_deref(),
-                org.as_deref().unwrap_or(""),
+                &org,
             ) {
                 Some(value) => redirect(
                     &auth::sanitize_return_to(Some(&return_to)),
@@ -312,7 +339,7 @@ async fn fetch(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
                         auth::set_cookie(auth::SESSION_COOKIE, &value, auth::SESSION_TTL),
                     ],
                 ),
-                None => deny(),
+                None => deny(auth::Denial::NotConfigured),
             }
         }
         ("GET", "/logout") => redirect("/", &[auth::clear_cookie(auth::SESSION_COOKIE)]),
@@ -437,7 +464,18 @@ async fn fetch(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
                     )],
                 );
             };
-            if !g.auth.identity_allowed(&verified.permissions) {
+            // Connect tokens carry no permissions claim: resolve them from the
+            // user's roles in the token's organization (cached per user/org).
+            let mut permissions = verified.permissions.clone();
+            if !g.auth.identity_allowed(&permissions)
+                && let (Some(user_id), Some(org)) = (&verified.sub, &verified.org_id)
+            {
+                match crate::remote::workos_permissions(&g.auth, user_id, org).await {
+                    Ok(p) => permissions.extend(p),
+                    Err(e) => console_warn!("mcp permission lookup failed: {e}"),
+                }
+            }
+            if !g.auth.identity_allowed(&permissions) {
                 return json_reply(
                     403,
                     &serde_json::json!({"error": "forbidden", "detail": "This account does not hold the permission these tools need."}),

@@ -181,6 +181,81 @@ pub async fn verify_jwt(
     Some(auth::verified_from_claims(&claims))
 }
 
+async fn get_with_bearer(url: &str, bearer: &str) -> Result<Value, String> {
+    let headers = worker::Headers::new();
+    headers
+        .set("authorization", &format!("Bearer {bearer}"))
+        .map_err(|e| e.to_string())?;
+    headers
+        .set("accept", "application/json")
+        .map_err(|e| e.to_string())?;
+    let mut init = RequestInit::new();
+    init.with_method(Method::Get).with_headers(headers);
+    let req = Request::new_with_init(url, &init).map_err(|e| e.to_string())?;
+    let mut resp = worker::Fetch::Request(req)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let status = resp.status_code();
+    if !(200..300).contains(&status) {
+        return Err(format!("WorkOS API answered HTTP {status}"));
+    }
+    resp.json().await.map_err(|e| e.to_string())
+}
+
+/// Resolved permissions per (user, organization), reused for
+/// PERMISSION_CACHE_TTL seconds. The lock is never held across a fetch.
+type PermissionCache = std::collections::HashMap<String, (u64, Vec<String>)>;
+
+fn permission_cache() -> &'static std::sync::Mutex<PermissionCache> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<PermissionCache>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(PermissionCache::new()))
+}
+
+/// The user's effective permissions in one organization, from the WorkOS API:
+/// the active membership's role slugs, then each role's permissions. Connect
+/// tokens carry no permissions claim, so this is how the gate learns them
+/// (https://workos.com/docs/authkit/connect/token-claims). Errors when
+/// WORKOS_API_KEY is unset or the API can't be read; the caller denies.
+pub async fn workos_permissions(
+    cfg: &AuthConfig,
+    user_id: &str,
+    org_id: &str,
+) -> Result<Vec<String>, String> {
+    let key = cfg.workos_api_key.trim();
+    if key.is_empty() {
+        return Err("WORKOS_API_KEY is not configured".into());
+    }
+    let cache_key = format!("{user_id}|{org_id}");
+    let now = auth::unix_now();
+    let cached = permission_cache().lock().ok().and_then(|c| {
+        c.get(&cache_key)
+            .filter(|(at, _)| now < at + auth::PERMISSION_CACHE_TTL)
+            .map(|(_, p)| p.clone())
+    });
+    if let Some(p) = cached {
+        return Ok(p);
+    }
+    let url = auth::memberships_url(user_id, org_id).ok_or("bad memberships URL")?;
+    let memberships = get_with_bearer(&url, key).await?;
+    let mut permissions: Vec<String> = Vec::new();
+    for slug in auth::active_role_slugs(&memberships) {
+        let url = auth::role_url(org_id, &slug).ok_or("bad role URL")?;
+        let role = get_with_bearer(&url, key).await?;
+        for p in auth::role_permissions(&role) {
+            if !permissions.contains(&p) {
+                permissions.push(p);
+            }
+        }
+    }
+    if let Ok(mut c) = permission_cache().lock() {
+        c.retain(|_, (at, _)| now < *at + auth::PERMISSION_CACHE_TTL);
+        c.insert(cache_key, (now, permissions.clone()));
+    }
+    Ok(permissions)
+}
+
 /// Exchange an authorization code (public client, PKCE). Both tokens must
 /// come back; the site login needs the id_token's identity.
 pub async fn exchange_code(

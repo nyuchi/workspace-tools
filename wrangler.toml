@@ -135,6 +135,13 @@ GOOGLE_WORKSPACE_DOMAIN = "nyuchi.com"
 #     WORKOS_INTERNAL_TOOLS_CLIENT_ID). Never a [vars] entry and no default
 #     in code: without it /login answers 503 "WORKOS_CLIENT_ID is not
 #     configured" and /callback denies.
+#   WORKOS_API_KEY         — a WorkOS API key (sk_…) from the SAME environment
+#     as AUTHKIT_DOMAIN. REQUIRED for the permission gate: WorkOS Connect
+#     tokens carry no `permissions` claim, so /callback and /mcp read the
+#     user's roles in the token's organization from the WorkOS API
+#     (memberships, then each role's permissions) and cache the result per
+#     user and organization for 5 minutes. Unset: /callback denies every
+#     login ("not_configured") and /mcp answers 403.
 #   ALLOW_UNAUTHENTICATED_DEV — NEVER set here or as a secret. Local
 #     development only (`.dev.vars`): "true" lets /mcp run without a bearer
 #     token when AUTHKIT_DOMAIN is unset and the request is to localhost.

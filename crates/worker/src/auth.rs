@@ -34,6 +34,13 @@ pub const OAUTH_TTL: u64 = 600;
 
 pub const REDIRECT_URI_MISSING: &str = "OAUTH_REDIRECT_URI is not configured";
 
+/// The WorkOS REST API, where the gate reads roles and their permissions.
+pub const WORKOS_API: &str = "https://api.workos.com";
+
+/// How long a user's resolved permissions are reused (seconds), so /mcp does
+/// not call the WorkOS API on every request. A role change shows after this.
+pub const PERMISSION_CACHE_TTL: u64 = 300;
+
 /// Everything the gate reads from the environment. `String::new` means
 /// "not configured" — every check treats that as fail-closed.
 #[derive(Clone, Debug, Default)]
@@ -53,6 +60,11 @@ pub struct AuthConfig {
     pub allow_unauthenticated_dev: bool,
     pub allowed_origin_hosts: Vec<String>,
     pub signature_api_key: String,
+    /// A WorkOS API key (WORKOS_API_KEY, a secret) from the same environment
+    /// as AUTHKIT_DOMAIN. Connect tokens carry no permissions claim, so the
+    /// gate reads the user's roles from the WorkOS API with it. Unset fails
+    /// closed: nobody passes the permission check.
+    pub workos_api_key: String,
 }
 
 pub const DEFAULT_RESOURCE: &str = "https://tools.nyuchi.dev/mcp";
@@ -484,6 +496,165 @@ pub fn clear_cookie(name: &str) -> String {
     format!("{name}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0")
 }
 
+// -----------------------------------------------------------------------------
+// Permissions from the WorkOS API (pure parsing; the fetch is in remote.rs)
+// -----------------------------------------------------------------------------
+//
+// WorkOS Connect tokens carry `sub` and `org_id` but no `permissions` claim
+// (https://workos.com/docs/authkit/connect/token-claims). The gate therefore
+// resolves them the way WorkOS documents: list the user's membership in the
+// token's organization, then read each role's permissions.
+
+/// The memberships URL for one user in one organization.
+pub fn memberships_url(user_id: &str, org_id: &str) -> Option<String> {
+    let mut url = url::Url::parse(&format!(
+        "{WORKOS_API}/user_management/organization_memberships"
+    ))
+    .ok()?;
+    url.query_pairs_mut()
+        .append_pair("user_id", user_id)
+        .append_pair("organization_id", org_id)
+        .append_pair("limit", "10");
+    Some(url.to_string())
+}
+
+/// The role URL (environment or organization role) by slug.
+pub fn role_url(org_id: &str, slug: &str) -> Option<String> {
+    let mut url = url::Url::parse(WORKOS_API).ok()?;
+    url.path_segments_mut()
+        .ok()?
+        .extend(["authorization", "organizations", org_id, "roles", slug]);
+    Some(url.to_string())
+}
+
+/// Role slugs from a memberships list response: active memberships only,
+/// `roles[]` when multiple roles are on, else the single `role`.
+pub fn active_role_slugs(memberships: &Value) -> Vec<String> {
+    let mut slugs: Vec<String> = Vec::new();
+    let Some(list) = memberships["data"].as_array() else {
+        return slugs;
+    };
+    for m in list
+        .iter()
+        .filter(|m| m["status"].as_str() == Some("active"))
+    {
+        let mut push = |r: &Value| {
+            if let Some(slug) = r["slug"].as_str().filter(|s| !s.is_empty())
+                && !slugs.iter().any(|x| x == slug)
+            {
+                slugs.push(slug.to_string());
+            }
+        };
+        match m["roles"].as_array() {
+            Some(roles) if !roles.is_empty() => roles.iter().for_each(&mut push),
+            _ => push(&m["role"]),
+        }
+    }
+    slugs
+}
+
+/// Permission slugs from a role response.
+pub fn role_permissions(role: &Value) -> Vec<String> {
+    role["permissions"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|p| p.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Why /callback turned a login away. The code is shown to the user on the
+/// access-denied page and logged; it never carries token contents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Denial {
+    /// The round-trip cookie or the code/state is missing or does not match.
+    State,
+    /// AuthKit sent `error=` back instead of a code.
+    Authorize,
+    /// SESSION_SECRET, AUTHKIT_DOMAIN, WORKOS_CLIENT_ID or WORKOS_API_KEY unset.
+    NotConfigured,
+    /// The code exchange failed.
+    Exchange,
+    /// The id_token or access token did not verify.
+    Token,
+    /// The access token names no organization, so there are no roles.
+    NoOrganization,
+    /// The WorkOS API could not be read.
+    Lookup,
+    /// The user's roles do not grant the required permission.
+    Permission,
+}
+
+impl Denial {
+    pub fn code(self) -> &'static str {
+        match self {
+            Denial::State => "state",
+            Denial::Authorize => "authorize",
+            Denial::NotConfigured => "not_configured",
+            Denial::Exchange => "exchange",
+            Denial::Token => "token",
+            Denial::NoOrganization => "no_organization",
+            Denial::Lookup => "lookup",
+            Denial::Permission => "permission",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Denial> {
+        [
+            Denial::State,
+            Denial::Authorize,
+            Denial::NotConfigured,
+            Denial::Exchange,
+            Denial::Token,
+            Denial::NoOrganization,
+            Denial::Lookup,
+            Denial::Permission,
+        ]
+        .into_iter()
+        .find(|d| d.code() == code)
+    }
+
+    /// One plain sentence for the access-denied page.
+    pub fn message(self) -> &'static str {
+        match self {
+            Denial::State => "The sign-in took too long or was started in another tab. Try again.",
+            Denial::Authorize => "The sign-in page did not complete the sign-in.",
+            Denial::NotConfigured => "Sign-in is not fully set up on this site yet.",
+            Denial::Exchange => "The sign-in could not be completed with the identity service.",
+            Denial::Token => "The identity service's response could not be verified.",
+            Denial::NoOrganization => {
+                "Your account is not in an organization, so it has no roles here."
+            }
+            Denial::Lookup => "Your roles could not be checked just now. Try again in a minute.",
+            Denial::Permission => {
+                "Your role in the organization you chose does not include access to Nyuchi Tools."
+            }
+        }
+    }
+}
+
+/// The access-denied page: shown instead of sending the browser straight
+/// back to the sign-in page, which loops when the denial is permanent.
+pub fn denied_page(denial: Option<Denial>, required_permission: &str) -> String {
+    let (msg, code) = match denial {
+        Some(d) => (d.message(), d.code()),
+        None => ("The sign-in did not complete.", "unknown"),
+    };
+    let perm = html_escape(required_permission);
+    format!(
+        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Access denied · Nyuchi Tools</title><style>body{{font:16px/1.5 system-ui,sans-serif;max-width:34rem;margin:4rem auto;padding:0 1.5rem;color:#1a1a1a}}a{{color:#0b57d0}}code{{background:#f2f2f2;padding:0 .25rem}}</style></head><body><h1>You're signed in, but not let in</h1><p>{msg}</p><p>Nyuchi Tools needs the <code>{perm}</code> permission, granted by a role on an organization membership in WorkOS. If you belong to more than one organization, pick the one whose role grants it.</p><p><a href="/login?retry=1">Try again</a> · <a href="/logout">Sign out</a></p><p><small>Reason: {code}</small></p></body></html>"#
+    )
+}
+
+fn html_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -690,6 +861,58 @@ mod tests {
             m["authorization_servers"][0],
             "https://accounts.example.com"
         );
+    }
+
+    #[test]
+    fn active_role_slugs_reads_roles_or_role() {
+        let list = json!({"data": [
+            {"status": "active", "role": {"slug": "member"}, "roles": [{"slug": "platform-admin"}, {"slug": "marketing-admin"}]},
+            {"status": "active", "role": {"slug": "finance-admin"}},
+            {"status": "inactive", "role": {"slug": "admin"}},
+            {"status": "active", "role": {"slug": "platform-admin"}, "roles": []}
+        ]});
+        assert_eq!(
+            active_role_slugs(&list),
+            vec!["platform-admin", "marketing-admin", "finance-admin"]
+        );
+        assert!(active_role_slugs(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn role_permissions_and_urls() {
+        let role = json!({"slug": "marketing-admin", "permissions": ["tools:marketing"]});
+        assert_eq!(role_permissions(&role), vec!["tools:marketing"]);
+        assert!(role_permissions(&json!({})).is_empty());
+        assert_eq!(
+            role_url("org_1", "marketing-admin").unwrap(),
+            "https://api.workos.com/authorization/organizations/org_1/roles/marketing-admin"
+        );
+        // A slug can't escape its path segment.
+        assert!(
+            role_url("org_1", "../x")
+                .unwrap()
+                .ends_with("/roles/..%2Fx")
+        );
+        let m = memberships_url("user_1", "org_1").unwrap();
+        assert!(m.starts_with("https://api.workos.com/user_management/organization_memberships?"));
+        assert!(m.contains("user_id=user_1") && m.contains("organization_id=org_1"));
+    }
+
+    #[test]
+    fn denial_codes_roundtrip_and_page_escapes() {
+        for d in [
+            Denial::State,
+            Denial::Permission,
+            Denial::NoOrganization,
+            Denial::Lookup,
+        ] {
+            assert_eq!(Denial::from_code(d.code()), Some(d));
+        }
+        assert_eq!(Denial::from_code("nope"), None);
+        let page = denied_page(Some(Denial::Permission), "<x>");
+        assert!(page.contains("&lt;x&gt;") && !page.contains("<x>"));
+        assert!(page.contains("Reason: permission"));
+        assert!(denied_page(None, "tools:marketing").contains("Reason: unknown"));
     }
 
     #[test]
