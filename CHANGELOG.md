@@ -13,7 +13,7 @@ After the clock fix, signing in to tools.nyuchi.com sent the browser back to
 auth.nyuchi.dev without end, and every `/mcp` call answered 403. The gate looked
 for `tools:marketing` in the tokens' `permissions` claim, but WorkOS Connect
 tokens carry no permissions claim
-(https://workos.com/docs/authkit/connect/token-claims), so every login was
+(<https://workos.com/docs/authkit/connect/token-claims>), so every login was
 denied and `/login` started a new round trip at once. `/callback` and `/mcp`
 now read the user's roles in the token's organization from the WorkOS API (the
 memberships list, then each role's permissions) with a new `WORKOS_API_KEY`
