@@ -47,8 +47,7 @@ const mobileLinkClass = (href: string) =>
       </span>
     </a>
 
-<!-- mzizi-spacing-exempt: one lockup/nav cluster, not sibling interactive controls -->
-    <nav class="hidden md:flex items-center gap-1" aria-label="Main">
+    <nav class="hidden md:flex items-center gap-2" aria-label="Main">
       {NAV.map((item) => (
         <a href={item.href} class={navLinkClass(item.href)} aria-current={isActive(item.href) ? 'page' : undefined}>
           {item.name}
@@ -65,8 +64,7 @@ const mobileLinkClass = (href: string) =>
       <ThemeToggle client:load />
     </nav>
 
-<!-- mzizi-spacing-exempt: one lockup/nav cluster, not sibling interactive controls -->
-    <div class="flex md:hidden items-center gap-1">
+    <div class="flex md:hidden items-center gap-2">
       <ThemeToggle client:load />
       <button
         type="button"
@@ -81,8 +79,7 @@ const mobileLinkClass = (href: string) =>
     </div>
   </div>
 
-<!-- mzizi-spacing-exempt: one lockup/nav cluster, not sibling interactive controls -->
-  <div id="mobile-menu" class="hidden md:hidden bg-background border-b border-border px-6 py-3 space-y-1">
+  <div id="mobile-menu" class="hidden md:hidden bg-background border-b border-border px-6 py-3 space-y-2">
     {NAV.map((item) => (
       <a href={item.href} class={mobileLinkClass(item.href)}>{item.name}</a>
     ))}

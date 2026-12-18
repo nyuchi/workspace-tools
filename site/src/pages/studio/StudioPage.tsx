@@ -341,11 +341,22 @@ const studioCss = `
   --ns-line: var(--border);
   --ns-accent: var(--color-copper-raw);
   --ns-input: var(--input);
+  /* Mzizi spacing layers: 14px text inset, 9px between controls, 7px from a
+     label to its field, 21px for cards. Controls are drawn at 40px on a
+     desktop; the token layer's hit-area pseudo-element grows each button to
+     the 49px hit region, and the 9px gaps keep those regions from overlapping. */
+  --ns-inset: var(--inset-floor);
+  --ns-gap: 0.5625rem;
+  --ns-label-gap: var(--gap-floor);
+  --ns-card-pad: 1.3125rem;
+  --ns-control: 2.5rem;
   display: flex;
   min-height: calc(100dvh - 4rem);
   background: var(--ns-bg);
   color: var(--ns-fg);
   font-family: var(--font-sans);
+  font-size: var(--fs-small);
+  line-height: var(--leading-floor);
 }
 .nyuchi-studio *,
 .nyuchi-studio *::before,
@@ -353,95 +364,102 @@ const studioCss = `
 
 /* Panel */
 .nyuchi-studio .ns-panel {
-  width: 330px; flex-shrink: 0;
+  width: 360px; flex-shrink: 0;
   background: var(--ns-panel);
   border-right: 1px solid var(--ns-line);
-  padding: 18px 16px;
+  padding: var(--ns-card-pad);
   overflow-y: auto;
   max-height: calc(100dvh - 4rem);
   position: sticky; top: 4rem;
 }
-.nyuchi-studio .ns-panel h1 { font-family: var(--font-serif); font-size: 19px; font-weight: 700; margin: 0 0 2px; }
+.nyuchi-studio .ns-panel h1 { font-family: var(--font-serif); font-size: var(--fs-h5); font-weight: 700; margin: 0; line-height: var(--lh-h5); }
 .nyuchi-studio .ns-tag {
-  font-family: var(--font-mono); font-size: 10px; color: var(--ns-fg2);
-  margin-bottom: 16px; display: block; letter-spacing: .08em;
+  font-family: var(--font-mono); font-size: var(--fs-caption); color: var(--ns-fg2);
+  margin: 2px 0 var(--ns-card-pad); display: block;
 }
-.nyuchi-studio .ns-grp { margin-bottom: 15px; border-bottom: 1px solid var(--ns-line); padding-bottom: 14px; }
+.nyuchi-studio .ns-grp { margin-bottom: var(--ns-card-pad); border-bottom: 1px solid var(--ns-line); padding-bottom: var(--ns-card-pad); }
 .nyuchi-studio .ns-grp:last-child { border: none; margin-bottom: 0; }
 .nyuchi-studio .ns-grp h2 {
-  font-size: 10px; text-transform: uppercase; letter-spacing: .14em;
-  color: var(--ns-fg2); margin-bottom: 9px; font-family: var(--font-mono); font-weight: 600;
+  font-size: var(--fs-caption); text-transform: uppercase; letter-spacing: .1em;
+  color: var(--ns-fg2); margin: 0 0 var(--ns-gap); font-family: var(--font-mono); font-weight: 600;
 }
-.nyuchi-studio label { display: block; font-size: 11px; color: var(--ns-fg2); margin: 9px 0 3px; }
-.nyuchi-studio .ns-lab-row { display: flex; justify-content: space-between; align-items: baseline; }
+.nyuchi-studio label { display: block; font-size: var(--fs-caption); color: var(--ns-fg2); margin: var(--inset-floor) 0 var(--ns-label-gap); }
+.nyuchi-studio .ns-grp h2 + label { margin-top: 0; }
+.nyuchi-studio .ns-lab-row { display: flex; justify-content: space-between; align-items: baseline; gap: var(--ns-gap); }
+.nyuchi-studio .ns-lab-row label { margin-bottom: var(--ns-label-gap); }
+.nyuchi-studio .ns-lab-value { color: var(--ns-accent); font-family: var(--font-mono); font-size: var(--fs-caption); }
 .nyuchi-studio input[type=text],
 .nyuchi-studio textarea {
-  width: 100%; background: var(--ns-input); border: 1px solid var(--ns-line); color: var(--ns-fg);
-// mzizi-spacing-exempt: dense Studio panel — palette chips and tool rows; the 14px inset would break the instrument layout
-  border-radius: 10px; padding: 8px 10px; font-family: var(--font-sans); font-size: 13px;
-  outline: none; transition: border-color .15s;
+  display: block; width: 100%; min-height: var(--ns-control);
+  background: var(--ns-input); border: 1px solid var(--ns-line); color: var(--ns-fg);
+  border-radius: 10px; padding: 8px var(--ns-inset); font-family: var(--font-sans); font-size: var(--fs-small);
+  line-height: var(--leading-floor); outline: none; transition: border-color .15s;
 }
 .nyuchi-studio input[type=text]:focus,
 .nyuchi-studio textarea:focus { border-color: var(--ns-accent); }
-// mzizi-spacing-exempt: dense Studio panel — palette chips and tool rows; the 14px inset would break the instrument layout
-.nyuchi-studio textarea { resize: vertical; min-height: 44px; line-height: 1.4; }
-.nyuchi-studio .ns-two { display: flex; gap: 8px; }
-.nyuchi-studio .ns-two > div { flex: 1; }
-.nyuchi-studio input[type=range] { width: 100%; accent-color: var(--ns-accent); margin-top: 5px; }
+.nyuchi-studio textarea { resize: vertical; }
+.nyuchi-studio .ns-two { display: flex; gap: var(--ns-gap); }
+.nyuchi-studio .ns-two > div { flex: 1; min-width: 0; }
+.nyuchi-studio input[type=range] { display: block; width: 100%; min-height: var(--ns-control); accent-color: var(--ns-accent); margin: 0; }
 
-// mzizi-spacing-exempt: dense Studio panel — palette chips and tool rows; the 14px inset would break the instrument layout
-.nyuchi-studio .ns-seg { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 5px; }
+/* Segmented choices: one row that wraps, every option a 40px pill. */
+.nyuchi-studio .ns-seg { display: flex; flex-wrap: wrap; gap: var(--ns-gap); }
+.nyuchi-studio label + .ns-seg { margin-top: 0; }
 .nyuchi-studio .ns-seg button {
-  flex: 1; min-width: 46px; background: var(--ns-input); border: 1px solid var(--ns-line);
-// mzizi-spacing-exempt: dense Studio panel — palette chips and tool rows; the 14px inset would break the instrument layout
-  color: var(--ns-fg2); border-radius: 999px; padding: 7px 4px; font-size: 10px; font-weight: 600;
-  cursor: pointer; font-family: var(--font-mono); letter-spacing: .04em; transition: .12s; white-space: nowrap;
+  flex: 1 1 auto; min-height: var(--ns-control); padding-inline: var(--ns-inset);
+  background: var(--ns-input); border: 1px solid var(--ns-line);
+  color: var(--ns-fg2); border-radius: 999px; font-size: var(--fs-caption); font-weight: 600;
+  cursor: pointer; font-family: var(--font-mono); transition: .12s; white-space: nowrap;
 }
 .nyuchi-studio .ns-seg button.active { background: var(--ns-accent); color: #1a0d06; border-color: var(--ns-accent); }
 .nyuchi-studio .ns-seg button:hover:not(.active) { color: var(--ns-fg); }
 
-// mzizi-spacing-exempt: dense Studio panel — palette chips and tool rows; the 14px inset would break the instrument layout
-.nyuchi-studio .ns-palette { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 5px; }
+/* Palette: three chips a row, swatch over name. */
+.nyuchi-studio .ns-palette { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ns-gap); }
 .nyuchi-studio .ns-swatch-chip {
-// mzizi-spacing-exempt: dense Studio panel — palette chips and tool rows; the 14px inset would break the instrument layout
-  display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 2px;
-  background: var(--ns-input); border: 1.5px solid transparent; border-radius: 9px; cursor: pointer;
+  display: flex; flex-direction: column; align-items: stretch; gap: var(--ns-label-gap);
+  padding: 8px var(--ns-inset); min-width: 0;
+  background: var(--ns-input); border: 1.5px solid transparent; border-radius: 10px; cursor: pointer;
   font-family: var(--font-sans); color: var(--ns-fg); transition: .12s;
 }
-.nyuchi-studio .ns-swatch-chip .ns-chip-color { width: 100%; height: 22px; border-radius: 5px; }
-.nyuchi-studio .ns-swatch-chip .ns-chip-name { font-size: 9px; letter-spacing: .02em; }
+.nyuchi-studio .ns-swatch-chip .ns-chip-color { display: block; width: 100%; height: 22px; border-radius: 5px; }
+.nyuchi-studio .ns-swatch-chip .ns-chip-name { font-size: var(--fs-caption); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nyuchi-studio .ns-swatch-chip.active { border-color: var(--ns-accent); }
 
-.nyuchi-studio .ns-chk { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; color: var(--ns-fg); cursor: pointer; }
-.nyuchi-studio .ns-chk input { width: auto; accent-color: var(--ns-accent); }
+.nyuchi-studio .ns-chk {
+  display: flex; align-items: center; gap: var(--ns-gap); min-height: var(--ns-control);
+  margin: var(--ns-label-gap) 0 0; font-size: var(--fs-small); color: var(--ns-fg); cursor: pointer;
+}
+.nyuchi-studio .ns-chk input { width: 18px; height: 18px; margin: 0; accent-color: var(--ns-accent); }
 
 .nyuchi-studio .ns-act {
-  width: 100%; background: var(--ns-accent); color: #1a0d06; border: none; border-radius: 999px;
-// mzizi-spacing-exempt: dense Studio panel — palette chips and tool rows; the 14px inset would break the instrument layout
-  padding: 11px; font-weight: 700; font-size: 13px; cursor: pointer; margin-top: 7px;
-  font-family: var(--font-sans); transition: opacity .15s;
+  display: flex; align-items: center; justify-content: center; width: 100%; min-height: var(--ns-control);
+  padding-inline: var(--ns-inset); margin-top: var(--ns-gap);
+  background: var(--ns-accent); color: #1a0d06; border: 1px solid var(--ns-accent); border-radius: 999px;
+  font-weight: 700; font-size: var(--fs-small); cursor: pointer; font-family: var(--font-sans); transition: opacity .15s;
 }
+.nyuchi-studio .ns-grp h2 + .ns-act { margin-top: 0; }
 .nyuchi-studio .ns-act:hover { opacity: .88; }
 .nyuchi-studio .ns-act:disabled { opacity: .55; cursor: default; }
-.nyuchi-studio .ns-act.sec { background: transparent; border: 1px solid var(--ns-line); color: var(--ns-fg); }
-.nyuchi-studio .ns-hint { font-size: 10px; color: var(--ns-fg2); line-height: 1.5; margin-top: 7px; }
+.nyuchi-studio .ns-act.sec { background: transparent; border-color: var(--ns-line); color: var(--ns-fg); }
+.nyuchi-studio .ns-hint { font-size: var(--fs-caption); color: var(--ns-fg2); line-height: var(--leading-floor); margin-top: var(--ns-gap); }
 .nyuchi-studio .ns-hide { display: none !important; }
 
 /* Stage */
 .nyuchi-studio .ns-stage {
-  flex: 1; padding: 24px 20px; display: flex; flex-direction: column; align-items: center; gap: 14px;
-  overflow-y: auto; min-height: calc(100dvh - 4rem);
+  flex: 1; min-width: 0; padding: var(--ns-card-pad); display: flex; flex-direction: column; align-items: center; gap: var(--inset-floor);
+  min-height: calc(100dvh - 4rem);
 }
-.nyuchi-studio .ns-topbar { display: flex; gap: 8px; align-items: center; justify-content: flex-end; width: 100%; max-width: 1100px; }
+.nyuchi-studio .ns-topbar { display: flex; gap: var(--ns-gap); align-items: center; justify-content: flex-end; width: 100%; max-width: 1100px; }
 .nyuchi-studio .ns-topbtn {
+  display: inline-flex; align-items: center; min-height: var(--ns-control); padding-inline: var(--ns-inset);
   background: var(--ns-panel); border: 1px solid var(--ns-line); color: var(--ns-fg2);
-  border-radius: 999px; padding: 7px 14px; font-size: 12px; font-weight: 600; cursor: pointer; font-family: var(--font-mono);
+  border-radius: 999px; font-size: var(--fs-caption); font-weight: 600; cursor: pointer; font-family: var(--font-mono);
 }
 .nyuchi-studio .ns-topbtn:hover { color: var(--ns-fg); }
 .nyuchi-studio .ns-preview-frame {
   width: 100%; max-width: 1100px; flex: 1; min-height: 240px;
-// mzizi-spacing-exempt: dense Studio panel — palette chips and tool rows; the 14px inset would break the instrument layout
-  display: flex; align-items: center; justify-content: center; padding: 12px;
+  display: flex; align-items: center; justify-content: center; padding: var(--ns-inset);
   background: repeating-conic-gradient(var(--ns-card) 0 25%, transparent 0 50%) 0 0 / 22px 22px;
   border-radius: 10px;
 }
@@ -449,31 +467,34 @@ const studioCss = `
 .nyuchi-studio .ns-card-host svg { display: block; width: 100%; height: 100%; }
 .nyuchi-studio .ns-meta {
   width: 100%; max-width: 1100px; display: flex; justify-content: space-between; align-items: center;
-  flex-wrap: wrap; gap: 8px; padding-top: 10px; border-top: 1px solid var(--ns-line);
-  font-family: var(--font-mono); font-size: 10px; letter-spacing: .06em; color: var(--ns-fg2); line-height: 1.7;
+  flex-wrap: wrap; gap: var(--ns-gap) var(--inset-floor); padding-top: var(--inset-floor); border-top: 1px solid var(--ns-line);
+  font-family: var(--font-mono); font-size: var(--fs-caption); color: var(--ns-fg2); line-height: 1.7;
 }
 .nyuchi-studio .ns-meta b { color: var(--ns-fg); font-weight: 600; }
-// mzizi-spacing-exempt: dense Studio panel — palette chips and tool rows; the 14px inset would break the instrument layout
-.nyuchi-studio .ns-actions { display: flex; gap: 6px; }
+.nyuchi-studio .ns-actions { display: flex; flex-wrap: wrap; gap: var(--ns-gap); }
 .nyuchi-studio .ns-dot {
   display: inline-block; width: 8px; height: 8px; border-radius: 99px;
-  vertical-align: middle; margin-right: 5px;
+  vertical-align: middle; margin-right: 6px;
 }
 .nyuchi-studio .ns-btn-act {
-// mzizi-spacing-exempt: dense Studio panel — palette chips and tool rows; the 14px inset would break the instrument layout
-  display: inline-flex; align-items: center; height: 34px; padding: 0 16px; border-radius: 999px; border: 0;
-  font-family: var(--font-sans); font-size: 12px; font-weight: 600; cursor: pointer; transition: opacity .15s;
+  display: inline-flex; align-items: center; justify-content: center; min-height: var(--ns-control); padding-inline: var(--ns-inset);
+  border-radius: 999px; border: 1px solid transparent;
+  font-family: var(--font-sans); font-size: var(--fs-small); font-weight: 600; cursor: pointer; transition: opacity .15s;
 }
 .nyuchi-studio .ns-btn-act.primary { background: var(--ns-accent); color: #1a0d06; }
-.nyuchi-studio .ns-btn-act.ghost { background: transparent; border: 1px solid var(--ns-line); color: var(--ns-fg); }
+.nyuchi-studio .ns-btn-act.ghost { background: transparent; border-color: var(--ns-line); color: var(--ns-fg); }
 .nyuchi-studio .ns-btn-act:hover { opacity: .82; }
 .nyuchi-studio .ns-btn-act:disabled { opacity: .5; cursor: default; }
+
+/* On touch every control is drawn at the 49px hit region. */
+@media (pointer: coarse) {
+  .nyuchi-studio { --ns-control: var(--target-floor); }
+}
 
 @media (max-width: 768px) {
   .nyuchi-studio { flex-direction: column; }
   .nyuchi-studio .ns-panel { width: 100%; position: relative; top: 0; max-height: none; border-right: none; border-bottom: 1px solid var(--ns-line); }
-// mzizi-spacing-exempt: dense Studio panel — palette chips and tool rows; the 14px inset would break the instrument layout
-  .nyuchi-studio .ns-stage { min-height: 60vh; padding: 14px 12px 28px; }
+  .nyuchi-studio .ns-stage { min-height: 60vh; padding-bottom: 28px; }
   .nyuchi-studio .ns-preview-frame { min-height: 200px; flex: none; }
   .nyuchi-studio .ns-meta { flex-direction: column; align-items: stretch; }
   .nyuchi-studio .ns-actions { justify-content: flex-end; }
