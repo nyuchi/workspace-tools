@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — Studio and Signature layout and spacing (2026-12-18)
+
+Nyuchi Studio, the signature generator and its admin console lost 31 style
+rules and declarations in the browser: the spacing exemptions added in #164
+were written as `//` lines inside the pages' CSS strings, and `//` is not a
+comment in CSS, so each one dropped the rule or declaration after it. That
+broke the palette and brand chip grids, the segmented pickers, the action rows
+and the preview frame. The CSS is rewritten on the Mzizi spacing tokens
+(`--inset-floor`, `--gap-floor`, `--leading-floor`) instead of exemptions:
+14px text inset, 9px between controls, 7px from a label to its field, 14px
+captions, controls drawn at 40px on a desktop and 49px on touch. The tool
+pages drop the breadcrumb above their full-height layout, the header theme
+toggle is drawn at 48px, and a test fails any `//` line in the scoped CSS.
+
 ### Fixed — sign-in no longer loops back to the login page (2026-12-18)
 
 After the clock fix, signing in to tools.nyuchi.com sent the browser back to

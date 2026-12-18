@@ -124,7 +124,7 @@ const ControlPanel = ({ state, setState, onLoadMineral, onDownloadPng, onDownloa
           onPick={(cat: Category) => set('category', cat)}
           categories={CATEGORIES}
         />
-        <button type="button" className="ns-act sec" style={{ marginTop: 10 }} onClick={onLoadMineral}>
+        <button type="button" className="ns-act sec" onClick={onLoadMineral}>
           ↩ Load this mineral's copy
         </button>
         <div className="ns-hint">
@@ -135,7 +135,7 @@ const ControlPanel = ({ state, setState, onLoadMineral, onDownloadPng, onDownloa
       <div className="ns-grp">
         <h2>Format</h2>
         <Seg value={state.format} options={FORMATS} onChange={(v) => set('format', v)} />
-        <label style={{ marginTop: 11 }}>Layout</label>
+        <label>Layout</label>
         <Seg value={state.layout} options={LAYOUTS} onChange={(v) => set('layout', v)} />
       </div>
 
@@ -145,15 +145,7 @@ const ControlPanel = ({ state, setState, onLoadMineral, onDownloadPng, onDownloa
           <Seg value={state.facet} options={FACETS} onChange={(v) => set('facet', v)} />
           <div className="ns-lab-row">
             <label>Cleave angle</label>
-            <span
-              style={{
-                color: 'var(--ns-accent)',
-                fontFamily: 'var(--font-mono)',
-                fontSize: 11,
-              }}
-            >
-              {state.angle}
-            </span>
+            <span className="ns-lab-value">{state.angle}</span>
           </div>
           <input
             type="range"
@@ -176,7 +168,7 @@ const ControlPanel = ({ state, setState, onLoadMineral, onDownloadPng, onDownloa
       <div className="ns-grp">
         <h2>Surface &amp; brand</h2>
         <Seg value={state.theme} options={SURFACES} onChange={(v) => set('theme', v)} />
-        <label style={{ marginTop: 11 }}>Lockup mark</label>
+        <label>Lockup mark</label>
         <Seg value={state.brand} options={BRANDS} onChange={(v) => set('brand', v)} />
         <label className="ns-chk">
           <input
