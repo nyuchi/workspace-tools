@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — sign-in no longer loops back to the login page (2026-12-18)
+
+After the clock fix, signing in to tools.nyuchi.com sent the browser back to
+auth.nyuchi.dev without end, and every `/mcp` call answered 403. The gate looked
+for `tools:marketing` in the tokens' `permissions` claim, but WorkOS Connect
+tokens carry no permissions claim
+(https://workos.com/docs/authkit/connect/token-claims), so every login was
+denied and `/login` started a new round trip at once. `/callback` and `/mcp`
+now read the user's roles in the token's organization from the WorkOS API (the
+memberships list, then each role's permissions) with a new `WORKOS_API_KEY`
+secret, and cache the answer per user and organization for 5 minutes. A denied
+login shows an access-denied page with the reason instead of looping, and each
+denial is logged with its reason code.
+
 ### Fixed — sign-in no longer crashes on /callback (2026-12-18)
 
 Signing in to tools.nyuchi.com ended on Cloudflare error 1101 (Worker threw
