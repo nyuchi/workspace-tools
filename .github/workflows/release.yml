@@ -50,7 +50,7 @@ jobs:
 
       - name: Compute next version (org versioning policy)
         id: policy
-        uses: nyuchi/.github/.github/actions/next-version@8e826e569813e427db94e1e4c8162f650977a190  # v0.54.0
+        uses: nyuchi/.github/.github/actions/next-version@64f0ef5c2d63afe948c426c805a9c373fee41db1  # v0.56.0
         with:
           channel: main
           bump: ${{ inputs.bump || '' }}
