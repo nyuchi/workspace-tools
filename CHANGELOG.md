@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — Cloudflare logs, traces and issues are on (2026-12-24)
+
+- The Worker's logs, traces and issues are on. A trace covers one request in
+  ten, and stored addresses keep no query, because one can carry a sign-in
+  code or an email.
+
 ### Fixed — Studio and Signature layout and spacing (2026-12-18)
 
 Nyuchi Studio, the signature generator and its admin console lost 31 style
