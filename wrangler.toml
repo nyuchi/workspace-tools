@@ -168,3 +168,16 @@ GOOGLE_WORKSPACE_DOMAIN = "nyuchi.com"
 #   GOOGLE_SA_KEY          — JSON service-account key (client_email +
 #     private_key) authorized for domain-wide delegation with
 #     gmail.settings.basic; powers /api/admin/push impersonation.
+
+# Logs, faults grouped into issues, and a trace of one request in ten.
+# Addresses can carry sign-in codes, so records keep none of their query.
+[observability]
+enabled = true
+redact_query_string = true
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.1
+
+[observability.issues]
+enabled = true
