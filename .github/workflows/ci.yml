@@ -77,3 +77,12 @@ jobs:
             echo "::error::crates/worker/build is stale. Run ./scripts/build-worker.sh and commit the result."
             exit 1
           fi
+
+      # The rebuilt files, for a pull request made where Rust can't run.
+      - name: Keep the rebuilt Worker when the committed one is stale
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: worker-build
+          path: crates/worker/build
+          retention-days: 3
