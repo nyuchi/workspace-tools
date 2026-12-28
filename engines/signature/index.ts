@@ -105,7 +105,7 @@ export const BRANDS: Record<BrandKey, SignatureBrand> = {
     name: 'Nyuchi Africa',
     tagline: 'I am because we are',
     website: 'nyuchi.com',
-    websiteUrl: 'https://nyuchi.com',
+    websiteUrl: 'https://www.nyuchi.com',
     primaryColor: '#5D4037',
     primaryColorDark: '#FFD740',
     socials: {

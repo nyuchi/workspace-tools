@@ -159,9 +159,9 @@ Before deploying to production:
 **Last Updated:** December 2025
 **Version:** 2.0.0
 
-### Internal-only access (WorkOS org)
+### Internal-only access (WorkOS permission)
 
-The site login gate and `/mcp` admit only members of the WorkOS organization in `NYUCHI_ORG_ID`: a valid token from `accounts.mukoko.com` is not enough, because consumer Mukoko accounts live there too. The token's `org_id` must match (a valid token from another org is a 403 with no re-auth challenge); the site login requests that org explicitly; session cookies carry `org` and are rejected without it. Unset `NYUCHI_ORG_ID` fails closed (503 / no admission). `/mcp` is served only on the MCP host (`tools.nyuchi.dev`); every other host answers 404.
+The site login gate and `/mcp` admit only users whose token carries the `tools:marketing` permission (`WORKOS_REQUIRED_PERMISSION`; unset falls back to `tools:marketing`, never to open). A valid sign-in alone is not enough: WorkOS grants the permission only through a role on an organization membership, so an account without such a role is a 403 with no re-auth challenge. No organization is pinned: the permission may come from any organization in the environment, and the site login does not request one. `/mcp` is served only on the MCP host (`tools.nyuchi.dev`); every other host answers 404.
 
 ### Public images (`/images/*`)
 

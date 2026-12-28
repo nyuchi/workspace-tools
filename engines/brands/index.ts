@@ -112,7 +112,7 @@ export const TOP_BRANDS: Record<TopBrandKey, TopBrand> = {
     key: 'nyuchi',
     name: 'Nyuchi Africa',
     domain: 'nyuchi.com',
-    url: 'https://nyuchi.com',
+    url: 'https://www.nyuchi.com',
     tagline: 'I am because we are',
     lockupLabel: 'nyuchi.com',
     pillar: 'commercial',

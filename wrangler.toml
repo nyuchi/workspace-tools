@@ -16,10 +16,16 @@ preview_urls = true
 # Builds CI, whose trigger has no build command of its own) so the assets
 # directory below always exists in a fresh checkout.
 [build]
-# The Rust Worker: worker-build compiles crates/worker to wasm. The site
-# build stays on npm — Deno 2.9's symlink node_modules breaks Astro 7's
+# The Rust Worker is deployed from the committed crates/worker/build (main,
+# above). Workers Builds has no Rust toolchain, so it never compiles the crate:
+# it builds the site and ships the committed Worker as is. CI's "worker build"
+# job rebuilds the crate with the pinned toolchain (rust-toolchain.toml,
+# worker-build 0.8.7) and fails the PR when the committed build differs from
+# the source. After changing crates/, run ./scripts/build-worker.sh and commit
+# crates/worker/build.
+# The site build stays on npm — Deno 2.9's symlink node_modules breaks Astro 7's
 # vite stack (@tybys/wasm-util); revisit when either side fixes it.
-command = 'export PATH="$HOME/.cargo/bin:$PATH" && unset npm_config_allow_scripts && npm --prefix site ci && npm --prefix site run build && { (command -v worker-build >/dev/null || cargo install -q worker-build --locked) && cd crates/worker && worker-build --release || echo "rust build unavailable — serving the committed crates/worker/build"; }'
+command = 'unset npm_config_allow_scripts && npm --prefix site ci && npm --prefix site run build'
 
 # This Worker serves ALL of tools.nyuchi.com:
 #   - /mcp                     → MCP JSON-RPC endpoint (tools.nyuchi.dev only;
@@ -74,8 +80,8 @@ bucket_name = "nyuchi-tools-images"
 [vars]
 # MCP_RESOURCE (this site's public MCP URL, which must byte-match the "AuthKit
 # OAuth resource" registered in WorkOS: tokens carry it as `aud` only when it
-# matches) and NYUCHI_ORG_ID are deliberately NOT declared here: like every
-# auth value they are Worker secrets (see the secrets note below).
+# matches) is deliberately NOT declared here: like every auth value it is a
+# Worker secret (see the secrets note below).
 # AUTHKIT_DOMAIN — the WorkOS Connect / AuthKit domain — and WORKOS_CLIENT_ID —
 # the Connect app's public client ID — are deliberately NOT declared here. It is
 # REQUIRED and set per environment as a Worker secret (see the secrets note
@@ -83,6 +89,9 @@ bucket_name = "nyuchi-tools-images"
 # bearer JWTs issued by this authorization server; MCP clients discover it via
 # /.well-known/oauth-protected-resource and self-register through its dynamic
 # client registration.
+# No organization is pinned: the gate is the `tools:marketing` permission
+# (WORKOS_REQUIRED_PERMISSION below), which a role on any organization
+# membership in the WorkOS environment can grant.
 # Cloudflare Images account for the MCP upload tools (nyuchi_generate_studio_card's
 # returnFormat 'url' / nyuchi_upload_asset). Same account as account_id above. The
 # matching CF_IMAGES_TOKEN secret (an API token with Cloudflare Images edit
@@ -112,14 +121,13 @@ GOOGLE_WORKSPACE_DOMAIN = "nyuchi.com"
 #   OAUTH_REDIRECT_URI     — the site login's redirect URI (the /callback URL
 #     of the public site host); must be registered on the WorkOS application.
 #     REQUIRED: unset, /login and /callback fail closed.
-#   MCP_RESOURCE, NYUCHI_ORG_ID — formerly [vars] above; set them as secrets
-#     instead (a secret wins over a var of the same name here). Move them with
-#     the cutover; the code holds no environment-specific value for them.
-#   WORKOS_REQUIRED_PERMISSION — the permission a user must hold, on top of
-#     the NYUCHI_ORG_ID organization: `tools:marketing`. WorkOS maintains who
-#     holds it (a role granted on an organization membership; it arrives in
-#     the token's `permissions` claim). Unset = the organization alone is the
-#     gate. Checked at login and on every /mcp call; a session cookie lives up
+#   MCP_RESOURCE — formerly a [var]; set it as a secret instead (a secret wins
+#     over a var of the same name). The code defaults it to the public URL.
+#   WORKOS_REQUIRED_PERMISSION — the permission a user must hold, from any
+#     organization: `tools:marketing`. WorkOS maintains who holds it (a role
+#     granted on an organization membership; it arrives in the token's
+#     `permissions` claim). Unset = `tools:marketing`; it is the whole gate,
+#     so it is never empty. Checked at login and on every /mcp call; a session cookie lives up
 #     to 7 days, so removing the permission takes full effect on the next login.
 #   WORKOS_CLIENT_ID       — the WorkOS Connect public client ID for the
 #     site login ("Nyuchi Internal Tools"). Public but per environment;
@@ -127,6 +135,13 @@ GOOGLE_WORKSPACE_DOMAIN = "nyuchi.com"
 #     WORKOS_INTERNAL_TOOLS_CLIENT_ID). Never a [vars] entry and no default
 #     in code: without it /login answers 503 "WORKOS_CLIENT_ID is not
 #     configured" and /callback denies.
+#   WORKOS_API_KEY         — a WorkOS API key (sk_…) from the SAME environment
+#     as AUTHKIT_DOMAIN. REQUIRED for the permission gate: WorkOS Connect
+#     tokens carry no `permissions` claim, so /callback and /mcp read the
+#     user's roles in the token's organization from the WorkOS API
+#     (memberships, then each role's permissions) and cache the result per
+#     user and organization for 5 minutes. Unset: /callback denies every
+#     login ("not_configured") and /mcp answers 403.
 #   ALLOW_UNAUTHENTICATED_DEV — NEVER set here or as a secret. Local
 #     development only (`.dev.vars`): "true" lets /mcp run without a bearer
 #     token when AUTHKIT_DOMAIN is unset and the request is to localhost.
@@ -153,3 +168,16 @@ GOOGLE_WORKSPACE_DOMAIN = "nyuchi.com"
 #   GOOGLE_SA_KEY          — JSON service-account key (client_email +
 #     private_key) authorized for domain-wide delegation with
 #     gmail.settings.basic; powers /api/admin/push impersonation.
+
+# Logs, faults grouped into issues, and a trace of one request in ten.
+# Addresses can carry sign-in codes, so records keep none of their query.
+[observability]
+enabled = true
+redact_query_string = true
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.1
+
+[observability.issues]
+enabled = true

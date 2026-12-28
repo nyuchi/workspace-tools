@@ -1,6 +1,8 @@
 //! The WorkOS gate, ported from the TypeScript Worker (mcp/src/auth.ts and
 //! site-auth.ts) so the Rust Worker takes production with the same posture:
-//! fail closed everywhere, one MCP URL, the Nyuchi org claim required.
+//! fail closed everywhere, one MCP URL, the `tools:marketing` permission
+//! required. No organization is pinned: the permission may come from any
+//! organization membership in the WorkOS environment.
 //!
 //! Pure helpers (HS256, base64url, URL parsing, return-to sanitising, PKCE
 //! challenge) are host-testable; the JWKS fetch and WebCrypto verification
@@ -15,8 +17,9 @@ use sha2::Sha256;
 type HmacSha256 = Hmac<Sha256>;
 
 pub const AUTHKIT_DOMAIN_MISSING: &str = "AUTHKIT_DOMAIN is not configured";
-pub const NYUCHI_ORG_ID_MISSING: &str =
-    "NYUCHI_ORG_ID or WORKOS_INTERNAL_ENVIRONMENT is not configured";
+/// The permission a user must hold when WORKOS_REQUIRED_PERMISSION is unset.
+/// It is the whole gate, so it is never empty: an unset secret cannot open it.
+pub const DEFAULT_REQUIRED_PERMISSION: &str = "tools:marketing";
 pub const WORKOS_CLIENT_ID_MISSING: &str = "WORKOS_CLIENT_ID is not configured";
 
 pub const SESSION_COOKIE: &str = "nyuchi_session";
@@ -31,26 +34,37 @@ pub const OAUTH_TTL: u64 = 600;
 
 pub const REDIRECT_URI_MISSING: &str = "OAUTH_REDIRECT_URI is not configured";
 
+/// The WorkOS REST API, where the gate reads roles and their permissions.
+pub const WORKOS_API: &str = "https://api.workos.com";
+
+/// How long a user's resolved permissions are reused (seconds), so /mcp does
+/// not call the WorkOS API on every request. A role change shows after this.
+pub const PERMISSION_CACHE_TTL: u64 = 300;
+
 /// Everything the gate reads from the environment. `String::new` means
 /// "not configured" — every check treats that as fail-closed.
 #[derive(Clone, Debug, Default)]
 pub struct AuthConfig {
     pub authkit_domain: String,
     pub mcp_resource: String,
-    pub org_id: String,
     /// The site login's OAuth redirect URI (OAUTH_REDIRECT_URI, a secret); it
     /// must be registered on the WorkOS application. Unset fails closed.
     pub redirect_uri: String,
     /// The permission a user must hold (WORKOS_REQUIRED_PERMISSION, a secret;
-    /// `tools:marketing`). WorkOS maintains who holds it: it is granted by a
-    /// role and arrives in the token's `permissions` claim. Unset = no
-    /// permission is required beyond the organization.
+    /// unset = `tools:marketing`). WorkOS maintains who holds it: a role on
+    /// any organization membership grants it, and it arrives in the token's
+    /// `permissions` claim.
     pub required_permission: String,
     pub client_id: String,
     pub session_secret: String,
     pub allow_unauthenticated_dev: bool,
     pub allowed_origin_hosts: Vec<String>,
     pub signature_api_key: String,
+    /// A WorkOS API key (WORKOS_API_KEY, a secret) from the same environment
+    /// as AUTHKIT_DOMAIN. Connect tokens carry no permissions claim, so the
+    /// gate reads the user's roles from the WorkOS API with it. Unset fails
+    /// closed: nobody passes the permission check.
+    pub workos_api_key: String,
 }
 
 pub const DEFAULT_RESOURCE: &str = "https://tools.nyuchi.dev/mcp";
@@ -86,27 +100,22 @@ impl AuthConfig {
         !self.authkit_domain.trim().is_empty()
     }
 
-    pub fn org_allowed(&self, org: Option<&str>) -> bool {
-        !self.org_id.trim().is_empty() && org == Some(self.org_id.trim())
-    }
-
-    /// Whether who-may-sign-in is configured at all: a user allowlist or an
-    /// organization. Neither set means nobody is admitted.
-    pub fn gate_configured(&self) -> bool {
-        !self.org_id.trim().is_empty()
-    }
-
-    /// Whether the permissions a token carries include the required one (or
-    /// none is required).
-    pub fn permission_allowed(&self, permissions: &[String]) -> bool {
+    /// The permission the gate requires: the configured one, or
+    /// `tools:marketing`. Never empty.
+    pub fn required_permission(&self) -> &str {
         let want = self.required_permission.trim();
-        want.is_empty() || permissions.iter().any(|p| p == want)
+        if want.is_empty() {
+            DEFAULT_REQUIRED_PERMISSION
+        } else {
+            want
+        }
     }
 
-    /// The gate: the organization must match AND the token must carry the
-    /// required permission. Both are maintained in WorkOS.
-    pub fn identity_allowed(&self, org: Option<&str>, permissions: &[String]) -> bool {
-        self.org_allowed(org) && self.permission_allowed(permissions)
+    /// The gate: the token must carry the required permission. Which
+    /// organization granted it does not matter; WorkOS maintains both.
+    pub fn identity_allowed(&self, permissions: &[String]) -> bool {
+        let want = self.required_permission();
+        permissions.iter().any(|p| p == want)
     }
 
     /// The local-development opt-out: auth unconfigured, the flag exactly on,
@@ -226,11 +235,30 @@ pub fn hs256_verify(token: &str, secret: &str) -> Option<Value> {
     Some(claims)
 }
 
+/// Seconds since the Unix epoch.
+///
+/// On the Worker (wasm32-unknown-unknown) `std::time::SystemTime::now()` is
+/// not implemented and panics ("time not implemented on this platform"),
+/// which crashed /callback with Cloudflare error 1101 the moment a login
+/// reached the token-expiry check. The Workers runtime's clock is
+/// `Date.now()`, so the wasm build reads that; host builds (tests) keep std.
 pub fn unix_now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+    #[cfg(target_arch = "wasm32")]
+    {
+        let ms = js_sys::Date::now();
+        if ms.is_finite() && ms > 0.0 {
+            (ms / 1000.0) as u64
+        } else {
+            0
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0)
+    }
 }
 
 /// PKCE: challenge = BASE64URL(SHA-256(ASCII(verifier))).
@@ -240,7 +268,8 @@ pub fn pkce_challenge(verifier: &str) -> String {
     b64url(&digest)
 }
 
-/// Session-cookie claims; `org` is required by the gate on every request.
+/// Session-cookie claims; `org` records which organization the user signed
+/// in through (informational: the gate does not pin one).
 pub fn mint_session(
     cfg: &AuthConfig,
     sub: Option<&str>,
@@ -258,19 +287,14 @@ pub fn mint_session(
     Some(hs256_sign(&claims, &cfg.session_secret))
 }
 
-/// Verify a session cookie: signature + expiry + the org claim must match.
+/// Verify a session cookie: signature + expiry. The permission was checked
+/// when the session was minted (at login).
 pub fn verify_session(cfg: &AuthConfig, cookie: Option<&str>) -> Option<Value> {
     let value = cookie?;
     if cfg.session_secret.is_empty() {
         return None;
     }
-    let claims = hs256_verify(value, &cfg.session_secret)?;
-    let org = claims["org"].as_str().filter(|o| !o.is_empty());
-    // The permission was checked when the session was minted (at login).
-    if !cfg.org_allowed(org) {
-        return None;
-    }
-    Some(claims)
+    hs256_verify(value, &cfg.session_secret)
 }
 
 /// The `nyuchi_oauth` round-trip cookie: base64url(JSON of state, verifier,
@@ -310,7 +334,6 @@ pub fn authorize_url(cfg: &AuthConfig, state: &str, challenge: &str) -> Result<S
             .append_pair("code_challenge_method", "S256")
             .append_pair("state", state)
             .append_pair("scope", "openid profile email");
-        q.append_pair("organization_id", cfg.org_id.trim());
     }
     Ok(url.to_string())
 }
@@ -419,7 +442,11 @@ pub fn verified_from_claims(claims: &Value) -> VerifiedJwt {
         .unwrap_or_default();
     let mut permissions: Vec<String> = claims["permissions"]
         .as_array()
-        .map(|a| a.iter().filter_map(|p| p.as_str().map(str::to_string)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|p| p.as_str().map(str::to_string))
+                .collect()
+        })
         .unwrap_or_default();
     for s in &scopes {
         if !permissions.contains(s) {
@@ -469,6 +496,165 @@ pub fn clear_cookie(name: &str) -> String {
     format!("{name}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0")
 }
 
+// -----------------------------------------------------------------------------
+// Permissions from the WorkOS API (pure parsing; the fetch is in remote.rs)
+// -----------------------------------------------------------------------------
+//
+// WorkOS Connect tokens carry `sub` and `org_id` but no `permissions` claim
+// (https://workos.com/docs/authkit/connect/token-claims). The gate therefore
+// resolves them the way WorkOS documents: list the user's membership in the
+// token's organization, then read each role's permissions.
+
+/// The memberships URL for one user in one organization.
+pub fn memberships_url(user_id: &str, org_id: &str) -> Option<String> {
+    let mut url = url::Url::parse(&format!(
+        "{WORKOS_API}/user_management/organization_memberships"
+    ))
+    .ok()?;
+    url.query_pairs_mut()
+        .append_pair("user_id", user_id)
+        .append_pair("organization_id", org_id)
+        .append_pair("limit", "10");
+    Some(url.to_string())
+}
+
+/// The role URL (environment or organization role) by slug.
+pub fn role_url(org_id: &str, slug: &str) -> Option<String> {
+    let mut url = url::Url::parse(WORKOS_API).ok()?;
+    url.path_segments_mut()
+        .ok()?
+        .extend(["authorization", "organizations", org_id, "roles", slug]);
+    Some(url.to_string())
+}
+
+/// Role slugs from a memberships list response: active memberships only,
+/// `roles[]` when multiple roles are on, else the single `role`.
+pub fn active_role_slugs(memberships: &Value) -> Vec<String> {
+    let mut slugs: Vec<String> = Vec::new();
+    let Some(list) = memberships["data"].as_array() else {
+        return slugs;
+    };
+    for m in list
+        .iter()
+        .filter(|m| m["status"].as_str() == Some("active"))
+    {
+        let mut push = |r: &Value| {
+            if let Some(slug) = r["slug"].as_str().filter(|s| !s.is_empty())
+                && !slugs.iter().any(|x| x == slug)
+            {
+                slugs.push(slug.to_string());
+            }
+        };
+        match m["roles"].as_array() {
+            Some(roles) if !roles.is_empty() => roles.iter().for_each(&mut push),
+            _ => push(&m["role"]),
+        }
+    }
+    slugs
+}
+
+/// Permission slugs from a role response.
+pub fn role_permissions(role: &Value) -> Vec<String> {
+    role["permissions"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|p| p.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Why /callback turned a login away. The code is shown to the user on the
+/// access-denied page and logged; it never carries token contents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Denial {
+    /// The round-trip cookie or the code/state is missing or does not match.
+    State,
+    /// AuthKit sent `error=` back instead of a code.
+    Authorize,
+    /// SESSION_SECRET, AUTHKIT_DOMAIN, WORKOS_CLIENT_ID or WORKOS_API_KEY unset.
+    NotConfigured,
+    /// The code exchange failed.
+    Exchange,
+    /// The id_token or access token did not verify.
+    Token,
+    /// The access token names no organization, so there are no roles.
+    NoOrganization,
+    /// The WorkOS API could not be read.
+    Lookup,
+    /// The user's roles do not grant the required permission.
+    Permission,
+}
+
+impl Denial {
+    pub fn code(self) -> &'static str {
+        match self {
+            Denial::State => "state",
+            Denial::Authorize => "authorize",
+            Denial::NotConfigured => "not_configured",
+            Denial::Exchange => "exchange",
+            Denial::Token => "token",
+            Denial::NoOrganization => "no_organization",
+            Denial::Lookup => "lookup",
+            Denial::Permission => "permission",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Denial> {
+        [
+            Denial::State,
+            Denial::Authorize,
+            Denial::NotConfigured,
+            Denial::Exchange,
+            Denial::Token,
+            Denial::NoOrganization,
+            Denial::Lookup,
+            Denial::Permission,
+        ]
+        .into_iter()
+        .find(|d| d.code() == code)
+    }
+
+    /// One plain sentence for the access-denied page.
+    pub fn message(self) -> &'static str {
+        match self {
+            Denial::State => "The sign-in took too long or was started in another tab. Try again.",
+            Denial::Authorize => "The sign-in page did not complete the sign-in.",
+            Denial::NotConfigured => "Sign-in is not fully set up on this site yet.",
+            Denial::Exchange => "The sign-in could not be completed with the identity service.",
+            Denial::Token => "The identity service's response could not be verified.",
+            Denial::NoOrganization => {
+                "Your account is not in an organization, so it has no roles here."
+            }
+            Denial::Lookup => "Your roles could not be checked just now. Try again in a minute.",
+            Denial::Permission => {
+                "Your role in the organization you chose does not include access to Nyuchi Tools."
+            }
+        }
+    }
+}
+
+/// The access-denied page: shown instead of sending the browser straight
+/// back to the sign-in page, which loops when the denial is permanent.
+pub fn denied_page(denial: Option<Denial>, required_permission: &str) -> String {
+    let (msg, code) = match denial {
+        Some(d) => (d.message(), d.code()),
+        None => ("The sign-in did not complete.", "unknown"),
+    };
+    let perm = html_escape(required_permission);
+    format!(
+        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Access denied · Nyuchi Tools</title><style>body{{font:16px/1.5 system-ui,sans-serif;max-width:34rem;margin:4rem auto;padding:0 1.5rem;color:#1a1a1a}}a{{color:#0b57d0}}code{{background:#f2f2f2;padding:0 .25rem}}</style></head><body><h1>You're signed in, but not let in</h1><p>{msg}</p><p>Nyuchi Tools needs the <code>{perm}</code> permission, granted by a role on an organization membership in WorkOS. If you belong to more than one organization, pick the one whose role grants it.</p><p><a href="/login?retry=1">Try again</a> · <a href="/logout">Sign out</a></p><p><small>Reason: {code}</small></p></body></html>"#
+    )
+}
+
+fn html_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -477,7 +663,6 @@ mod tests {
         AuthConfig {
             authkit_domain: "accounts.example.com".into(),
             mcp_resource: "https://tools.nyuchi.dev/mcp".into(),
-            org_id: "org_123".into(),
             redirect_uri: "https://tools.example.com/callback".into(),
             client_id: "client_1".into(),
             session_secret: "secret".into(),
@@ -498,40 +683,51 @@ mod tests {
 
     #[test]
     fn the_redirect_uri_comes_from_configuration_and_fails_closed() {
-        assert_eq!(cfg().redirect_uri().unwrap(), "https://tools.example.com/callback");
+        assert_eq!(
+            cfg().redirect_uri().unwrap(),
+            "https://tools.example.com/callback"
+        );
         let blank = AuthConfig {
             redirect_uri: "  ".into(),
             ..cfg()
         };
         assert_eq!(blank.redirect_uri().unwrap_err(), REDIRECT_URI_MISSING);
         assert!(authorize_url(&blank, "s", "c").is_err());
-        assert!(authorize_url(&cfg(), "s", "c")
-            .unwrap()
-            .contains("redirect_uri=https%3A%2F%2Ftools.example.com%2Fcallback"));
+        assert!(
+            authorize_url(&cfg(), "s", "c")
+                .unwrap()
+                .contains("redirect_uri=https%3A%2F%2Ftools.example.com%2Fcallback")
+        );
     }
 
     #[test]
     fn the_required_permission_must_be_in_the_token() {
         let c = marketing_cfg();
-        assert!(c.identity_allowed(Some("org_123"), &perms(&["tools:marketing"])));
-        assert!(c.identity_allowed(Some("org_123"), &perms(&["data:read", "tools:marketing"])));
-        // Right org, wrong or no permission.
-        assert!(!c.identity_allowed(Some("org_123"), &perms(&["data:read"])));
-        assert!(!c.identity_allowed(Some("org_123"), &[]));
-        // Right permission, wrong org.
-        assert!(!c.identity_allowed(Some("org_other"), &perms(&["tools:marketing"])));
-        assert!(!c.identity_allowed(None, &perms(&["tools:marketing"])));
+        assert!(c.identity_allowed(&perms(&["tools:marketing"])));
+        assert!(c.identity_allowed(&perms(&["data:read", "tools:marketing"])));
+        assert!(!c.identity_allowed(&perms(&["data:read"])));
+        assert!(!c.identity_allowed(&[]));
     }
 
     #[test]
-    fn no_required_permission_leaves_only_the_org_gate() {
-        let c = cfg();
-        assert!(c.identity_allowed(Some("org_123"), &[]));
-        assert!(!c.identity_allowed(Some("org_other"), &perms(&["tools:marketing"])));
-        // Nothing configured at all admits nobody.
-        let none = AuthConfig::default();
-        assert!(!none.gate_configured());
-        assert!(!none.identity_allowed(Some("org_123"), &perms(&["tools:marketing"])));
+    fn a_configured_permission_replaces_the_default() {
+        let c = AuthConfig {
+            required_permission: " data:read ".into(),
+            ..cfg()
+        };
+        assert_eq!(c.required_permission(), "data:read");
+        assert!(c.identity_allowed(&perms(&["data:read"])));
+        assert!(!c.identity_allowed(&perms(&["tools:marketing"])));
+    }
+
+    #[test]
+    fn an_unset_permission_falls_back_to_tools_marketing_never_open() {
+        for c in [cfg(), AuthConfig::default()] {
+            assert_eq!(c.required_permission(), DEFAULT_REQUIRED_PERMISSION);
+            assert!(!c.identity_allowed(&[]));
+            assert!(!c.identity_allowed(&perms(&["data:read"])));
+            assert!(c.identity_allowed(&perms(&["tools:marketing"])));
+        }
     }
 
     #[test]
@@ -543,13 +739,17 @@ mod tests {
         }));
         assert!(v.permissions.contains(&"tools:marketing".to_string()));
         assert!(v.permissions.contains(&"data:admin".to_string()));
-        assert!(verified_from_claims(&json!({"sub": "u"})).permissions.is_empty());
+        assert!(
+            verified_from_claims(&json!({"sub": "u"}))
+                .permissions
+                .is_empty()
+        );
     }
 
     #[test]
-    fn the_authorize_url_pins_the_org() {
+    fn the_authorize_url_pins_no_org() {
         let url = authorize_url(&marketing_cfg(), "s", "c").unwrap();
-        assert!(url.contains("organization_id=org_123"));
+        assert!(!url.contains("organization_id"));
     }
 
     #[test]
@@ -574,10 +774,12 @@ mod tests {
     }
 
     #[test]
-    fn org_must_match() {
+    fn a_session_from_any_org_verifies() {
         let c = cfg();
-        let minted = mint_session(&c, None, None, "org_OTHER").unwrap();
-        assert!(verify_session(&c, Some(&minted)).is_none());
+        for org in ["org_OTHER", ""] {
+            let minted = mint_session(&c, None, None, org).unwrap();
+            assert!(verify_session(&c, Some(&minted)).is_some());
+        }
     }
 
     #[test]
@@ -659,6 +861,65 @@ mod tests {
             m["authorization_servers"][0],
             "https://accounts.example.com"
         );
+    }
+
+    #[test]
+    fn active_role_slugs_reads_roles_or_role() {
+        let list = json!({"data": [
+            {"status": "active", "role": {"slug": "member"}, "roles": [{"slug": "platform-admin"}, {"slug": "marketing-admin"}]},
+            {"status": "active", "role": {"slug": "finance-admin"}},
+            {"status": "inactive", "role": {"slug": "admin"}},
+            {"status": "active", "role": {"slug": "platform-admin"}, "roles": []}
+        ]});
+        assert_eq!(
+            active_role_slugs(&list),
+            vec!["platform-admin", "marketing-admin", "finance-admin"]
+        );
+        assert!(active_role_slugs(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn role_permissions_and_urls() {
+        let role = json!({"slug": "marketing-admin", "permissions": ["tools:marketing"]});
+        assert_eq!(role_permissions(&role), vec!["tools:marketing"]);
+        assert!(role_permissions(&json!({})).is_empty());
+        assert_eq!(
+            role_url("org_1", "marketing-admin").unwrap(),
+            "https://api.workos.com/authorization/organizations/org_1/roles/marketing-admin"
+        );
+        // A slug can't escape its path segment.
+        assert!(
+            role_url("org_1", "../x")
+                .unwrap()
+                .ends_with("/roles/..%2Fx")
+        );
+        let m = memberships_url("user_1", "org_1").unwrap();
+        assert!(m.starts_with("https://api.workos.com/user_management/organization_memberships?"));
+        assert!(m.contains("user_id=user_1") && m.contains("organization_id=org_1"));
+    }
+
+    #[test]
+    fn denial_codes_roundtrip_and_page_escapes() {
+        for d in [
+            Denial::State,
+            Denial::Permission,
+            Denial::NoOrganization,
+            Denial::Lookup,
+        ] {
+            assert_eq!(Denial::from_code(d.code()), Some(d));
+        }
+        assert_eq!(Denial::from_code("nope"), None);
+        let page = denied_page(Some(Denial::Permission), "<x>");
+        assert!(page.contains("&lt;x&gt;") && !page.contains("<x>"));
+        assert!(page.contains("Reason: permission"));
+        assert!(denied_page(None, "tools:marketing").contains("Reason: unknown"));
+    }
+
+    #[test]
+    fn the_clock_reads_a_real_time() {
+        // Any time after 2026-01-01: a zero or panicking clock would let
+        // expired tokens through or crash the callback.
+        assert!(unix_now() > 1_767_225_600);
     }
 
     #[test]

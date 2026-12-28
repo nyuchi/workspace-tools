@@ -448,7 +448,7 @@ const wrapPreviewDoc = (html: string): string =>
  * every button/input, 48px touch targets on standalone controls. */
 const adminCss = `
 .signature-studio .sga-wrap {
-  width: 100%; max-width: 1100px; display: flex; flex-direction: column; gap: 14px; flex: 1;
+  width: 100%; max-width: 1100px; display: flex; flex-direction: column; gap: var(--inset-floor); flex: 1;
 }
 .signature-studio .sga-muted { color: var(--sg-fg2); }
 
@@ -456,83 +456,74 @@ const adminCss = `
 .signature-studio .sga-gate {
   margin: 40px auto 0; max-width: 460px; width: 100%; text-align: center;
   background: var(--sg-panel); border: 1px solid var(--sg-line); border-radius: 14px;
-  padding: 36px 28px; display: flex; flex-direction: column; align-items: center; gap: 12px;
+  padding: 36px 28px; display: flex; flex-direction: column; align-items: center; gap: var(--inset-floor);
 }
-.signature-studio .sga-gate h2 { font-family: var(--font-serif); font-size: 19px; font-weight: 700; margin: 0; }
-.signature-studio .sga-gate p { margin: 0; font-size: 13px; line-height: 1.6; }
+.signature-studio .sga-gate h2 { font-family: var(--font-serif); font-size: var(--fs-h5); font-weight: 700; margin: 0; }
+.signature-studio .sga-gate p { margin: 0; font-size: var(--fs-small); line-height: 1.6; }
 
-/* Buttons — pills; standalone actions keep a 48px touch target. */
+/* Buttons — pills drawn at the control height; the token layer grows each
+   to the 49px hit region. */
 .signature-studio .sga-btn {
   display: inline-flex; align-items: center; justify-content: center;
-// mzizi-spacing-exempt: dense signature-console panel — chips, table cells and tool rows; the 14px inset would break the instrument layout
-  min-height: 48px; padding: 0 22px; border-radius: 999px; border: 0;
-  font-family: var(--font-sans); font-size: 13px; font-weight: 600; cursor: pointer; transition: opacity .15s;
+  min-height: var(--sg-control); padding-inline: var(--sg-card-pad); border-radius: 999px; border: 1px solid transparent;
+  font-family: var(--font-sans); font-size: var(--fs-small); font-weight: 600; cursor: pointer; transition: opacity .15s;
 }
 .signature-studio .sga-btn.primary { background: var(--sg-accent); color: var(--sg-accent-fg, var(--primary-foreground)); }
-.signature-studio .sga-btn.ghost { background: transparent; border: 1px solid var(--sg-line); color: var(--sg-fg); }
-// mzizi-spacing-exempt: dense signature-console panel — chips, table cells and tool rows; the 14px inset would break the instrument layout
-.signature-studio .sga-btn.row { min-height: 36px; padding: 0 14px; font-size: 12px; background: transparent; border: 1px solid var(--sg-line); color: var(--sg-fg); }
+.signature-studio .sga-btn.ghost { background: transparent; border-color: var(--sg-line); color: var(--sg-fg); }
+.signature-studio .sga-btn.row { padding-inline: var(--sg-inset); font-size: var(--fs-caption); background: transparent; border-color: var(--sg-line); color: var(--sg-fg); }
 .signature-studio .sga-btn:hover:not(:disabled) { opacity: .82; }
 .signature-studio .sga-btn:disabled { opacity: .45; cursor: not-allowed; }
 
 /* Toolbar */
-.signature-studio .sga-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.signature-studio .sga-toolbar { display: flex; align-items: center; gap: var(--sg-gap) var(--inset-floor); flex-wrap: wrap; }
 .signature-studio .sga-search {
-  flex: 1; min-width: 220px; min-height: 48px;
+  flex: 1; min-width: 220px; min-height: var(--sg-control);
   background: var(--sg-input); border: 1px solid var(--sg-line); color: var(--sg-fg);
-// mzizi-spacing-exempt: dense signature-console panel — chips, table cells and tool rows; the 14px inset would break the instrument layout
-  border-radius: 999px; padding: 0 18px; font-family: var(--font-sans); font-size: 13px;
+  border-radius: 999px; padding-inline: var(--sg-card-pad); font-family: var(--font-sans); font-size: var(--fs-small);
   outline: none; transition: border-color .15s;
 }
 .signature-studio .sga-search:focus { border-color: var(--sg-accent); }
-.signature-studio .sga-toolbar-meta { font-family: var(--font-mono); font-size: 10px; letter-spacing: .06em; }
+.signature-studio .sga-toolbar-meta { font-family: var(--font-mono); font-size: var(--fs-caption); }
 
 /* Table */
 .signature-studio .sga-table-wrap {
   width: 100%; overflow-x: auto; background: var(--sg-panel);
   border: 1px solid var(--sg-line); border-radius: 14px;
 }
-.signature-studio .sga-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.signature-studio .sga-table { width: 100%; border-collapse: collapse; font-size: var(--fs-small); }
 .signature-studio .sga-table th {
-  font-family: var(--font-mono); font-size: 10px; font-weight: 600; text-transform: uppercase;
-  letter-spacing: .12em; color: var(--sg-fg2); text-align: left;
-// mzizi-spacing-exempt: dense signature-console panel — chips, table cells and tool rows; the 14px inset would break the instrument layout
-  padding: 12px; border-bottom: 1px solid var(--sg-line); white-space: nowrap;
+  font-family: var(--font-mono); font-size: var(--fs-caption); font-weight: 600; text-transform: uppercase;
+  letter-spacing: .1em; color: var(--sg-fg2); text-align: left;
+  padding: 12px var(--sg-inset); border-bottom: 1px solid var(--sg-line); white-space: nowrap;
 }
-// mzizi-spacing-exempt: dense signature-console panel — chips, table cells and tool rows; the 14px inset would break the instrument layout
-.signature-studio .sga-table td { padding: 8px 12px; border-bottom: 1px solid var(--sg-line); vertical-align: middle; }
-.signature-studio .sga-row { height: 48px; }
+.signature-studio .sga-table td { padding: 8px var(--sg-inset); border-bottom: 1px solid var(--sg-line); vertical-align: middle; }
+.signature-studio .sga-row { height: 52px; }
 .signature-studio .sga-row.selected { background: var(--sg-card-check); }
 .signature-studio .sga-table tbody tr:last-child td { border-bottom: none; }
-.signature-studio .sga-table input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--sg-accent); cursor: pointer; }
-.signature-studio .sga-col-check { width: 34px; }
+.signature-studio .sga-table input[type='checkbox'] { width: 18px; height: 18px; margin: 0; accent-color: var(--sg-accent); cursor: pointer; }
+.signature-studio .sga-col-check { width: 46px; }
 .signature-studio .sga-col-preview { text-align: right; white-space: nowrap; }
 .signature-studio .sga-name { font-weight: 600; white-space: nowrap; }
-.signature-studio .sga-email { font-family: var(--font-mono); font-size: 11px; color: var(--sg-fg2); white-space: nowrap; }
+.signature-studio .sga-email { font-family: var(--font-mono); font-size: var(--fs-caption); color: var(--sg-fg2); white-space: nowrap; }
 .signature-studio .sga-title { color: var(--sg-fg2); }
-.signature-studio .sga-aliases { font-family: var(--font-mono); font-size: 11px; color: var(--sg-fg2); }
-// mzizi-spacing-exempt: dense signature-console panel — chips, table cells and tool rows; the 14px inset would break the instrument layout
-.signature-studio .sga-empty { text-align: center; color: var(--sg-fg2); padding: 28px 12px; }
+.signature-studio .sga-aliases { font-family: var(--font-mono); font-size: var(--fs-caption); color: var(--sg-fg2); }
+.signature-studio .sga-empty { text-align: center; color: var(--sg-fg2); padding: 28px var(--sg-inset); }
 
 .signature-studio .sga-chip {
-// mzizi-spacing-exempt: dense signature-console panel — chips, table cells and tool rows; the 14px inset would break the instrument layout
-  display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px;
-  border: 1px solid var(--sg-line); border-radius: 999px; font-size: 11px; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: var(--sg-label-gap); padding: 2px var(--sg-inset);
+  border: 1px solid var(--sg-line); border-radius: 999px; font-size: var(--fs-caption); white-space: nowrap;
 }
 .signature-studio .sga-chip-dot { width: 8px; height: 8px; border-radius: 99px; }
 
-.signature-studio .sga-status { font-family: var(--font-mono); font-size: 11px; white-space: nowrap; }
+.signature-studio .sga-status { font-family: var(--font-mono); font-size: var(--fs-caption); white-space: nowrap; }
 .signature-studio .sga-status.pushed { color: var(--success); }
 .signature-studio .sga-status.dry-run { color: var(--sg-fg2); }
 .signature-studio .sga-status.failed { color: var(--error); }
-// mzizi-spacing-exempt: dense signature-console panel — chips, table cells and tool rows; the 14px inset would break the instrument layout
-.signature-studio .sga-row-error { font-size: 11px; color: var(--error); line-height: 1.4; margin-top: 2px; max-width: 260px; }
+.signature-studio .sga-row-error { font-size: var(--fs-caption); color: var(--error); line-height: var(--leading-floor); margin-top: 2px; max-width: 280px; }
 
 /* Preview drawer */
-// mzizi-spacing-exempt: dense signature-console panel — chips, table cells and tool rows; the 14px inset would break the instrument layout
-.signature-studio .sga-drawer td { background: var(--sg-card-check); padding: 12px; }
-// mzizi-spacing-exempt: dense signature-console panel — chips, table cells and tool rows; the 14px inset would break the instrument layout
-.signature-studio .sga-drawer-note { font-size: 12px; padding: 6px 2px; }
+.signature-studio .sga-drawer td { background: var(--sg-card-check); padding: var(--sg-inset); }
+.signature-studio .sga-drawer-note { font-size: var(--fs-caption); margin-bottom: var(--sg-label-gap); }
 .signature-studio .sga-preview-frame {
   width: 100%; max-width: 680px; height: 240px; display: block;
   border: 0; border-radius: 10px; background: #FFFFFF; box-shadow: 0 6px 36px rgba(0,0,0,.35);
@@ -540,26 +531,25 @@ const adminCss = `
 
 /* Actions bar */
 .signature-studio .sga-actions {
-  display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap;
-  padding-top: 10px; border-top: 1px solid var(--sg-line);
+  display: flex; align-items: center; justify-content: flex-end; gap: var(--sg-gap); flex-wrap: wrap;
+  padding-top: var(--inset-floor); border-top: 1px solid var(--sg-line);
 }
 .signature-studio .sga-count {
-  margin-right: auto; font-family: var(--font-mono); font-size: 10px; letter-spacing: .06em;
+  margin-right: auto; font-family: var(--font-mono); font-size: var(--fs-caption);
   color: var(--sg-fg2); line-height: 1.7;
 }
 .signature-studio .sga-toggle {
-// mzizi-spacing-exempt: dense signature-console panel — chips, table cells and tool rows; the 14px inset would break the instrument layout
-  display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 6px;
-  font-size: 12px; color: var(--sg-fg); cursor: pointer; user-select: none;
+  display: inline-flex; align-items: center; gap: var(--sg-gap); min-height: var(--sg-control); padding-inline: var(--sg-inset);
+  font-size: var(--fs-small); color: var(--sg-fg); cursor: pointer; user-select: none;
 }
-.signature-studio .sga-toggle input { width: 18px; height: 18px; accent-color: var(--sg-accent); cursor: pointer; }
-.signature-studio .sga-confirm { font-size: 12px; font-weight: 600; color: var(--sg-fg); }
+.signature-studio .sga-toggle input { width: 18px; height: 18px; margin: 0; accent-color: var(--sg-accent); cursor: pointer; }
+.signature-studio .sga-confirm { font-size: var(--fs-small); font-weight: 600; color: var(--sg-fg); }
 
 /* Muted alert — backend {error, detail} text lands here verbatim. */
 .signature-studio .sga-alert {
-  width: 100%; padding: 10px 14px; border-radius: 10px;
+  width: 100%; padding: 10px var(--sg-inset); border-radius: 10px;
   background: var(--sg-input); border: 1px solid var(--sg-line); color: var(--sg-fg2);
-  font-size: 12px; line-height: 1.5; overflow-wrap: anywhere;
+  font-size: var(--fs-caption); line-height: var(--leading-floor); overflow-wrap: anywhere;
 }
 
 @media (max-width: 768px) {

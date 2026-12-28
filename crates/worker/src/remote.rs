@@ -11,25 +11,27 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 use worker::{Method, Request, RequestInit};
 
-fn crypto_global() -> web_sys::Crypto {
+fn crypto_global() -> Option<web_sys::Crypto> {
     Reflect::get(&js_sys::global(), &JsValue::from_str("crypto"))
-        .expect("crypto global")
-        .unchecked_into()
+        .ok()
+        .filter(|v| !v.is_undefined() && !v.is_null())
+        .map(|v| v.unchecked_into())
 }
 
-/// n random bytes, base64url.
-pub fn random_b64url(n: usize) -> String {
+/// n random bytes, base64url. None when the runtime gives no randomness:
+/// the caller answers with an error instead of panicking the Worker.
+pub fn random_b64url(n: usize) -> Option<String> {
     let mut buf = vec![0u8; n];
-    crypto_global()
+    crypto_global()?
         .get_random_values_with_u8_array(&mut buf)
-        .expect("getRandomValues");
-    auth::b64url(&buf)
+        .ok()?;
+    Some(auth::b64url(&buf))
 }
 
 /// A JS object from a JSON string (algorithms and JWKs are easier via JSON
-/// than Reflect sets).
-fn js_object(s: &str) -> Object {
-    JSON::parse(s).expect("valid JSON object").unchecked_into()
+/// than Reflect sets). None for invalid JSON, never a panic.
+fn js_object(s: &str) -> Option<Object> {
+    JSON::parse(s).ok().map(|v| v.unchecked_into())
 }
 
 async fn fetch_json(url: &str) -> Result<Value, String> {
@@ -77,16 +79,24 @@ fn jwks_cache() -> &'static std::sync::Mutex<Option<(String, Value)>> {
     CACHE.get_or_init(|| std::sync::Mutex::new(None))
 }
 
+/// The JWKS for the configured issuer. The cache lock is never held across
+/// the fetch: the isolate serves concurrent requests on one thread, and a
+/// second request locking a held std Mutex there panics instead of waiting.
 async fn jwks(cfg: &AuthConfig) -> Result<Value, String> {
     let url = auth::jwks_url(cfg)?;
-    let mut cache = jwks_cache().lock().expect("jwks lock");
-    if let Some((cached_url, keys)) = cache.as_ref() {
-        if cached_url == &url {
-            return Ok(keys.clone());
-        }
+    let cached = jwks_cache().lock().ok().and_then(|cache| {
+        cache
+            .as_ref()
+            .filter(|(cached_url, _)| cached_url == &url)
+            .map(|(_, keys)| keys.clone())
+    });
+    if let Some(keys) = cached {
+        return Ok(keys);
     }
     let keys = fetch_json(&url).await?;
-    *cache = Some((url, keys.clone()));
+    if let Ok(mut cache) = jwks_cache().lock() {
+        *cache = Some((url, keys.clone()));
+    }
     Ok(keys)
 }
 
@@ -99,12 +109,19 @@ async fn promise_bool(p: Promise) -> bool {
 
 /// RS256-verify `signature` over `signing_input` with the JWK (n, e).
 async fn rs256_verify(n: &str, e: &str, signing_input: &str, signature: &[u8]) -> bool {
-    let jwk = js_object(&format!(
+    let Some(jwk) = js_object(&format!(
         r#"{{"kty":"RSA","n":"{n}","e":"{e}","ext":true,"key_ops":["verify"]}}"#
-    ));
-    let alg = js_object(r#"{"name":"RSASSA-PKCS1-v1_5","hash":{"name":"SHA-256"}}"#);
+    )) else {
+        return false;
+    };
+    let Some(alg) = js_object(r#"{"name":"RSASSA-PKCS1-v1_5","hash":{"name":"SHA-256"}}"#) else {
+        return false;
+    };
+    let Some(crypto) = crypto_global() else {
+        return false;
+    };
     let usages = js_sys::Array::of1(&JsValue::from_str("verify")).into();
-    let key: web_sys::CryptoKey = match crypto_global()
+    let key: web_sys::CryptoKey = match crypto
         .subtle()
         .import_key_with_object("jwk", &jwk, &alg, false, &usages)
     {
@@ -116,7 +133,7 @@ async fn rs256_verify(n: &str, e: &str, signing_input: &str, signature: &[u8]) -
     };
     let data = js_sys::Uint8Array::from(signing_input.as_bytes());
     let sig = js_sys::Uint8Array::from(signature);
-    match crypto_global()
+    match crypto
         .subtle()
         .verify_with_object_and_buffer_source_and_buffer_source(&alg, &key, &sig, &data)
     {
@@ -162,6 +179,81 @@ pub async fn verify_jwt(
         return None;
     }
     Some(auth::verified_from_claims(&claims))
+}
+
+async fn get_with_bearer(url: &str, bearer: &str) -> Result<Value, String> {
+    let headers = worker::Headers::new();
+    headers
+        .set("authorization", &format!("Bearer {bearer}"))
+        .map_err(|e| e.to_string())?;
+    headers
+        .set("accept", "application/json")
+        .map_err(|e| e.to_string())?;
+    let mut init = RequestInit::new();
+    init.with_method(Method::Get).with_headers(headers);
+    let req = Request::new_with_init(url, &init).map_err(|e| e.to_string())?;
+    let mut resp = worker::Fetch::Request(req)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let status = resp.status_code();
+    if !(200..300).contains(&status) {
+        return Err(format!("WorkOS API answered HTTP {status}"));
+    }
+    resp.json().await.map_err(|e| e.to_string())
+}
+
+/// Resolved permissions per (user, organization), reused for
+/// PERMISSION_CACHE_TTL seconds. The lock is never held across a fetch.
+type PermissionCache = std::collections::HashMap<String, (u64, Vec<String>)>;
+
+fn permission_cache() -> &'static std::sync::Mutex<PermissionCache> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<PermissionCache>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(PermissionCache::new()))
+}
+
+/// The user's effective permissions in one organization, from the WorkOS API:
+/// the active membership's role slugs, then each role's permissions. Connect
+/// tokens carry no permissions claim, so this is how the gate learns them
+/// (https://workos.com/docs/authkit/connect/token-claims). Errors when
+/// WORKOS_API_KEY is unset or the API can't be read; the caller denies.
+pub async fn workos_permissions(
+    cfg: &AuthConfig,
+    user_id: &str,
+    org_id: &str,
+) -> Result<Vec<String>, String> {
+    let key = cfg.workos_api_key.trim();
+    if key.is_empty() {
+        return Err("WORKOS_API_KEY is not configured".into());
+    }
+    let cache_key = format!("{user_id}|{org_id}");
+    let now = auth::unix_now();
+    let cached = permission_cache().lock().ok().and_then(|c| {
+        c.get(&cache_key)
+            .filter(|(at, _)| now < at + auth::PERMISSION_CACHE_TTL)
+            .map(|(_, p)| p.clone())
+    });
+    if let Some(p) = cached {
+        return Ok(p);
+    }
+    let url = auth::memberships_url(user_id, org_id).ok_or("bad memberships URL")?;
+    let memberships = get_with_bearer(&url, key).await?;
+    let mut permissions: Vec<String> = Vec::new();
+    for slug in auth::active_role_slugs(&memberships) {
+        let url = auth::role_url(org_id, &slug).ok_or("bad role URL")?;
+        let role = get_with_bearer(&url, key).await?;
+        for p in auth::role_permissions(&role) {
+            if !permissions.contains(&p) {
+                permissions.push(p);
+            }
+        }
+    }
+    if let Ok(mut c) = permission_cache().lock() {
+        c.retain(|_, (at, _)| now < *at + auth::PERMISSION_CACHE_TTL);
+        c.insert(cache_key, (now, permissions.clone()));
+    }
+    Ok(permissions)
 }
 
 /// Exchange an authorization code (public client, PKCE). Both tokens must

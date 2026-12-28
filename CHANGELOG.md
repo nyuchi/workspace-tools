@@ -7,6 +7,100 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — Cloudflare logs, traces and issues are on (2026-12-24)
+
+- The Worker's logs, traces and issues are on. A trace covers one request in
+  ten, and stored addresses keep no query, because one can carry a sign-in
+  code or an email.
+
+### Fixed — Studio and Signature layout and spacing (2026-12-18)
+
+Nyuchi Studio, the signature generator and its admin console lost 31 style
+rules and declarations in the browser: the spacing exemptions added in #164
+were written as `//` lines inside the pages' CSS strings, and `//` is not a
+comment in CSS, so each one dropped the rule or declaration after it. That
+broke the palette and brand chip grids, the segmented pickers, the action rows
+and the preview frame. The CSS is rewritten on the Mzizi spacing tokens
+(`--inset-floor`, `--gap-floor`, `--leading-floor`) instead of exemptions:
+14px text inset, 9px between controls, 7px from a label to its field, 14px
+captions, controls drawn at 40px on a desktop and 49px on touch. The tool
+pages drop the breadcrumb above their full-height layout, the header theme
+toggle is drawn at 48px, and a test fails any `//` line in the scoped CSS.
+
+### Fixed — sign-in no longer loops back to the login page (2026-12-18)
+
+After the clock fix, signing in to tools.nyuchi.com sent the browser back to
+auth.nyuchi.dev without end, and every `/mcp` call answered 403. The gate looked
+for `tools:marketing` in the tokens' `permissions` claim, but WorkOS Connect
+tokens carry no permissions claim
+(<https://workos.com/docs/authkit/connect/token-claims>), so every login was
+denied and `/login` started a new round trip at once. `/callback` and `/mcp`
+now read the user's roles in the token's organization from the WorkOS API (the
+memberships list, then each role's permissions) with a new `WORKOS_API_KEY`
+secret, and cache the answer per user and organization for 5 minutes. A denied
+login shows an access-denied page with the reason instead of looping, and each
+denial is logged with its reason code.
+
+### Fixed — sign-in no longer crashes on /callback (2026-12-18)
+
+Signing in to tools.nyuchi.com ended on Cloudflare error 1101 (Worker threw
+exception) when WorkOS sent the user back to `/callback`. The Worker read the
+clock with `std::time::SystemTime::now()`, which is not implemented on
+`wasm32-unknown-unknown` and panics ("time not implemented on this
+platform"). The panic hit the token-expiry check right after the id_token's
+signature passed, and the same call sat in session minting and session-cookie
+checks. `auth::unix_now` now reads the Workers clock (`Date.now()`) on wasm and
+keeps std on the host. The other panics on the login path are now handled
+errors: the JWKS cache lock is no longer held across the fetch (a second
+concurrent request would have panicked on it), missing WebCrypto or
+randomness answers with an error instead of `expect`, and an R2 object
+without a body answers 404. The committed `crates/worker/build` is rebuilt.
+
+### Changed — deploy the committed Worker on purpose, checked by CI (2026-12-17)
+
+Workers Builds has no Rust toolchain: every deploy logged `cargo: not found`
+and fell back, without failing, to the committed `crates/worker/build`. The
+build command no longer tries to compile Rust or falls back. It builds the
+site and deploys the committed Worker, as wrangler.toml now says. A new CI job,
+"worker build", rebuilds the Worker from source with the pinned toolchain
+(`rust-toolchain.toml` 1.97.0, worker-build 0.8.7) and fails the PR when the
+committed build differs, so a stale Worker can't merge. `scripts/build-worker.sh`
+is the one way to rebuild it: it remaps `CARGO_HOME` so the wasm is the same
+on every machine (dependency panic paths embedded `/root/.cargo`, and CI's
+cargo home differs). `NYUCHI_ORG_ID` is
+removed: the committed build no longer reads it. Refs #200.
+
+### Fixed — restore NYUCHI_ORG_ID for the committed build (2026-12-17)
+
+Removing `NYUCHI_ORG_ID` made `/mcp` answer 503: production serves the
+committed `crates/worker/build` fallback, which predates the permission-only
+gate and still requires the var. The var is back (the source ignores it)
+until that artifact is rebuilt.
+
+### Fixed — Nyuchi Tools connects from any organization (2026-12-17)
+
+The site login gate and `/mcp` no longer pin the WorkOS organization in
+`NYUCHI_ORG_ID`. The gate is now the `tools:marketing` permission alone
+(`WORKOS_REQUIRED_PERMISSION`, which falls back to `tools:marketing` when
+unset, so it never opens), granted by a role on any organization membership.
+Claude's connector was signing in through "Nyuchi Marketing", whose token the
+old org check refused with a 403 straight after authorization. The site login
+no longer sends `organization_id`, and `NYUCHI_ORG_ID` is removed from
+`wrangler.toml`.
+
+### Fixed — deploys build the Rust Worker again (2026-12-17)
+
+The build command installed the latest `worker-build` (0.9), which refuses
+the crate's `worker` 0.8, so every deploy fell back to the committed
+`crates/worker/build` artifact from 2026-11-16 and source changes since then
+never reached production. `worker-build` is pinned to `^0.8`, and the
+committed artifact is rebuilt from current source, so the permission-only
+gate is what serves.
+
+### Changed — staging wording removed (2026-11-28)
+
+The release workflow comments, AGENTS.md and CONTRIBUTING.md no longer describe a `staging` branch; the repo is trunk-based. No behaviour changes.
+
 ### Changed
 
 - **The Rust Worker serves production** — the cut-over shipped. `crates/worker`

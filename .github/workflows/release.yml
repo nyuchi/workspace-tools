@@ -2,8 +2,7 @@ name: Release (auto version + tag)
 
 # A merge to main is a release. Once CI passes on a push to main, this tags
 # main's tip as the next MINOR above the highest v* tag (org versioning
-# policy, nyuchi/.github#80) and creates the GitHub release. Merges into
-# staging are tagged as patches by staging-version.yml. A MAJOR is only ever
+# policy, nyuchi/.github#80) and creates the GitHub release. A MAJOR is only ever
 # made by hand: run this workflow from the Actions tab on main with
 # bump: major.
 #
@@ -51,7 +50,7 @@ jobs:
 
       - name: Compute next version (org versioning policy)
         id: policy
-        uses: nyuchi/.github/.github/actions/next-version@925d067322defd676dacd90f2c2b0540cb10f644  # v0.11.1
+        uses: nyuchi/.github/.github/actions/next-version@64f0ef5c2d63afe948c426c805a9c373fee41db1  # v0.56.0
         with:
           channel: main
           bump: ${{ inputs.bump || '' }}
